@@ -90,13 +90,16 @@ impl Stats {
         }
         let (hwdec, dropped) = PLAYBACK.with(|p| p.borrow().clone());
         let mut text = format!(
-            "FPS {:>5.1}   najdlhšia snímka {:>5.1} ms\nUI+video render {:>4.2} ms (max {:.2})\nRAM {} MB   štart {:.0} ms",
+            "FPS {:>5.1}   najdlhšia snímka {:>5.1} ms\nUI+video render {:>4.2} ms (max {:.2})\nRAM {} MB (súkromná {} MB)   štart {:.0} ms\nobrázky {:.1} MB   náhľady {}",
             self.frames as f64 / window,
             self.worst_interval,
             self.cpu_sum / self.frames as f64,
             self.cpu_max,
-            memory_mb(),
+            memory().0,
+            memory().1,
             self.startup_ms.unwrap_or(0.0),
+            crate::image_bytes() as f64 / 1048576.0,
+            crate::preview::status(),
         );
         if !hwdec.is_empty() || dropped > 0 {
             let hw = if hwdec.is_empty() { "sw" } else { hwdec.as_str() };
@@ -221,21 +224,22 @@ mod pacing {
     pub fn wait_for_compositor() {}
 }
 
+/// Working set and private (committed) memory in MB.
 #[cfg(windows)]
-fn memory_mb() -> u64 {
-    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+pub fn memory() -> (u64, u64) {
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     unsafe {
-        let mut pmc: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
-        pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-        if GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc, pmc.cb) != 0 {
-            return pmc.WorkingSetSize as u64 / (1024 * 1024);
+        let mut pmc: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+        pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+        if GetProcessMemoryInfo(GetCurrentProcess(), (&mut pmc as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(), pmc.cb) != 0 {
+            return (pmc.WorkingSetSize as u64 / (1024 * 1024), pmc.PrivateUsage as u64 / (1024 * 1024));
         }
     }
-    0
+    (0, 0)
 }
 
 #[cfg(not(windows))]
-fn memory_mb() -> u64 {
-    0
+pub fn memory() -> (u64, u64) {
+    (0, 0)
 }

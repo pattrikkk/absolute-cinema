@@ -150,6 +150,24 @@ fn finish_playing(ended: bool) {
     details::refresh_progress();
 }
 
+/// Decoded image pixels the UI holds (RGB, CPU side), for the HUD.
+pub fn image_bytes() -> u64 {
+    use slint::Model;
+    fn px(i: &slint::Image) -> u64 {
+        let s = i.size();
+        s.width as u64 * s.height as u64 * 3
+    }
+    let mut total = home::image_bytes();
+    with_ui(|ui| {
+        let home = ui.global::<Home>();
+        total += px(&home.get_hero_backdrop()) + px(&ui.get_detail_backdrop()) + px(&ui.get_detail_poster());
+        total += home.get_continue_items().iter().map(|c| px(&c.image)).sum::<u64>();
+        total += ui.get_episodes().iter().map(|e| px(&e.thumb)).sum::<u64>();
+        total += px(&ui.get_seek_preview());
+    });
+    total
+}
+
 pub fn with_ui_get<R>(f: impl FnOnce(&AppWindow) -> R) -> Option<R> {
     let mut out = None;
     with_ui(|ui| out = Some(f(ui)));

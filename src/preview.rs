@@ -349,3 +349,9 @@ fn run(source: &Source, shared: &Arc<(Mutex<Shared>, Condvar)>, deliver: &Delive
     drop(inst);
     Ok(())
 }
+
+/// Short state for the HUD: whether the preview instance is running.
+pub fn status() -> &'static str {
+    let running = WORKER.with(|w| w.borrow().as_ref().is_some_and(|w| !w.shared.0.lock().unwrap().exited));
+    if running { "mpv beží" } else { "vypnuté" }
+}

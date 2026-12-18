@@ -554,3 +554,18 @@ pub fn sync_continue(show: bool) {
         }
     });
 }
+
+/// Decoded poster pixels held by the rows (RGB), for the HUD.
+pub fn image_bytes() -> u64 {
+    HOME.with(|h| {
+        h.borrow()
+            .rows
+            .iter()
+            .flat_map(|r| r.images.iter().flatten())
+            .map(|i| {
+                let s = i.size();
+                s.width as u64 * s.height as u64 * 3
+            })
+            .sum()
+    })
+}
