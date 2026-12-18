@@ -2,7 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod addons;
+mod continue_watching;
 mod details;
+mod history;
 mod home;
 mod images;
 mod mpv;
@@ -40,6 +42,7 @@ pub const IMG_DETAIL_BACKDROP: u64 = 3;
 pub const IMG_DETAIL_POSTER: u64 = 4;
 pub const IMG_EPISODE: u64 = 5;
 pub const IMG_QUICK: u64 = 6;
+pub const IMG_CONTINUE: u64 = 7;
 
 pub fn image_key(kind: u64, a: u32, b: u32) -> u64 {
     (kind << 56) | ((a as u64 & 0x0fff_ffff) << 28) | (b as u64 & 0x0fff_ffff)
@@ -86,6 +89,69 @@ struct State {
     pending_subs: Vec<(String, String)>,
     /// Page to return to from the player.
     player_return: i32,
+    /// What is playing, for the watch history (None for a bare URL).
+    playing: Option<history::Entry>,
+    /// When the position was last recorded / written to disk.
+    recorded: Option<Instant>,
+    saved: Option<Instant>,
+}
+
+/// Sets what the next play() is, for the watch history.
+pub fn set_playing(entry: Option<history::Entry>) {
+    STATE.with(|s| s.borrow_mut().playing = entry);
+}
+
+/// Records the position: in memory every few seconds, on disk less often.
+fn track(position: f64, force_save: bool) {
+    let job = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let duration = s.duration;
+        let now = Instant::now();
+        let due = s.recorded.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(5));
+        let save = force_save || s.saved.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(30));
+        let e = s.playing.as_mut()?;
+        e.position = position;
+        e.duration = duration;
+        if !due && !force_save {
+            return None;
+        }
+        let e = e.clone();
+        s.recorded = Some(now);
+        if save {
+            s.saved = Some(now);
+        }
+        Some((e, save))
+    });
+    if let Some((e, save)) = job {
+        history::record(&e, save);
+    }
+}
+
+/// Playback stopped (back, or the end of the file): mark the video watched
+/// when it got near the end, else keep where it was left.
+fn finish_playing(ended: bool) {
+    let Some(e) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.recorded = None;
+        s.saved = None;
+        s.playing.take()
+    }) else {
+        return;
+    };
+    if ended || (e.duration > 0.0 && e.position >= e.duration * history::FINISHED) {
+        let next = details::next_after(&e);
+        history::finish(&e, next);
+    } else {
+        history::record(&e, true);
+    }
+    continue_watching::refresh();
+    details::refresh_progress();
+}
+
+pub fn with_ui_get<R>(f: impl FnOnce(&AppWindow) -> R) -> Option<R> {
+    let mut out = None;
+    with_ui(|ui| out = Some(f(ui)));
+    out
 }
 
 pub fn with_ui(f: impl FnOnce(&AppWindow)) {
@@ -159,6 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wire_callbacks(&ui);
     home::install(&ui);
     quick_search::install(&ui);
+    continue_watching::install(&ui);
     AUDIO_ROWS.with(|m| ui.set_audio_tracks(slint::ModelRc::from(m.clone())));
     SUB_ROWS.with(|m| ui.set_sub_tracks(slint::ModelRc::from(m.clone())));
     details::install(&ui);
@@ -208,6 +275,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
+            // Test aids: the first Continue watching item, its menu.
+            "continue" => with_ui(|ui| ui.global::<Home>().invoke_continue_open(0)),
+            "menu" => with_ui(|ui| {
+                let home = ui.global::<Home>();
+                home.set_menu_idx(0);
+                home.set_menu_series(true);
+                home.set_menu_x(260.0);
+                home.set_menu_y(420.0);
+                home.set_menu_open(true);
+            }),
+            "import-nuvio" => with_ui(|ui| {
+                ui.invoke_open_settings();
+                ui.invoke_import_nuvio();
+                ui.invoke_scroll_settings_to_end();
+            }),
             "settings" => with_ui(|ui| ui.invoke_open_settings()),
             "scrolled" => with_ui(|ui| ui.invoke_scroll_by(700.0)),
             "search" => with_ui(|ui| ui.invoke_select_tab("search".into())),
@@ -357,6 +439,7 @@ fn wire_callbacks(ui: &AppWindow) {
         let url = text.trim().trim_matches('"').to_string();
         if !url.is_empty() {
             let title = url.rsplit(['/', '\\']).next().unwrap_or(&url).to_string();
+            set_playing(None);
             play(addons::Stream { url, ..Default::default() }, title);
         }
     });
@@ -485,6 +568,7 @@ fn on_image(job: images::Job, pixels: images::Pixels) {
         IMG_DETAIL_BACKDROP | IMG_DETAIL_POSTER => details::on_image(kind, job.generation, image),
         IMG_EPISODE => details::on_episode_image(a, b as usize, job.generation, image),
         IMG_QUICK => quick_search::on_image(a, job.generation, image),
+        IMG_CONTINUE => continue_watching::on_image(a, job.generation, image),
         _ => {}
     }
 }
@@ -510,6 +594,7 @@ pub fn play(stream: addons::Stream, title: String) {
         s.player_return = if back == 2 { 1 } else { back };
     });
     show_controls();
+    let start = STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| history::resume_point(&e.video_id)));
     std::thread::spawn(move || {
         let result = player().and_then(|p| {
             let mut ua = BROWSER_UA.to_string();
@@ -527,6 +612,8 @@ pub fn play(stream: addons::Stream, title: String) {
             p.set_property("user-agent", &ua);
             p.set_property("referrer", &referrer);
             p.set_property("pause", "no");
+            // Resume where the video was left (Continue watching).
+            p.set_property("start", &start.map(|t| format!("{t:.1}")).unwrap_or_else(|| "none".into()));
             // A subtitle offset belongs to one file; mpv would keep it.
             p.set_property("sub-delay", "0");
             let headers: Vec<String> = stream
@@ -563,6 +650,11 @@ fn player_back() {
     preview::stop();
     set_fullscreen(false);
     HIDE_TIMER.with(|t| t.stop());
+    let position = with_ui_get(|ui| ui.get_position() as f64).unwrap_or(0.0);
+    if position > 0.0 {
+        track(position, false);
+    }
+    finish_playing(false);
     let back = STATE.with(|s| s.borrow().player_return);
     with_ui(|ui| {
         ui.set_controls_visible(true);
@@ -629,7 +721,11 @@ fn on_player_event(ev: mpv::PlayerEvent) {
                     ui.set_time_text(time_text(t, duration).into());
                 }
             });
+            if changed && t > 0.0 {
+                track(t, false);
+            }
         }
+        Ended => finish_playing(true),
         Duration(d) => {
             STATE.with(|s| s.borrow_mut().duration = d);
             with_ui(|ui| {

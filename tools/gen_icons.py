@@ -26,6 +26,7 @@ ICONS = {
     "audio": ("music_note", False), "audio-fill": ("music_note", True),
     "clear": ("cancel", False), "link": ("link", False), "key": ("key", False),
     "reset": ("restart_alt", False),
+    "more": ("more_vert", False), "info": ("info", False), "mail": ("mail", False),
 }
 
 out = [

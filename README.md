@@ -66,9 +66,15 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   a pozadia má kontrast aspoň 4,5 : 1. Prehrávač je vždy tmavý, lebo leží na videu.
 - **Kde je Expressive:**
   - **Domov:** hlavná akcia je veľké tlačidlo, ktorého rohy sa pri stlačení zhranatia.
-  - **Navigačná lišta:** M3 Expressive navigation rail (96 px). Hore je tonálne tlačidlo
-    hľadania (zaoblený štvorec, pri stlačení sa zaokrúhli), indikátor vybranej položky sa
-    roztiahne od ikony.
+  - **Navigačná lišta:** M3 Expressive navigation rail. Hore je menu, ktoré ju s pružinou
+    rozbalí z 96 na 220 px (stav sa uloží), pod ním FAB hľadania: zaoblený štvorec, ktorý sa
+    pri otvorenom hľadaní zmení na kruh, v rozbalenej lište na pilulku s textom.
+  - **Katalóg:** rady sú M3 carousel: plagáty v zaoblenej maske (28 px), na okraji radu je
+    zúžená položka namiesto orezanej a plagát v nej zostáva vycentrovaný (paralaxa).
+  - **Pokračovať v pozeraní:** rad širokých kariet pod banerom s Expressive priebehom
+    (indikátor, medzera, dráha), časom do konca a značkou „Ďalšia epizóda“. Pravý klik alebo ⋮
+    otvorí Expressive menu v dvoch skupinách: pokračovať / od začiatku / detail a označiť
+    ako videné / odstrániť (so Späť).
   - **Hľadanie:** tlačidlo v lište, `/` alebo Ctrl+K otvorí panel s poľom, ktorý sa
     s pružinou rozšíri o výsledky už počas písania (plagát, názov, rok, typ; zo všetkých
     katalógov s hľadaním). Šípky vyberajú, Enter otvorí výber alebo celú stránku výsledkov.
@@ -92,8 +98,10 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   - **Zdroje:** karty s veľkým odznakom kvality (4K / 1080p / 720p), štítkami (DV, HDR10+,
     HEVC, Atmos, 7.1…), veľkosťou a skráteným popisom addonu; filtrovacie čipy podľa
     kvality s počtami.
-  - **Epizódy:** náhľad epizódy s číslom; vybraná epizóda má zaoblenejší náhľad a tlačidlo
-    prehrať.
+  - **Epizódy:** série sú filtračné čipy, náhľad epizódy s číslom, pásik priebehu a
+    značka videnej epizódy; vybraná epizóda má zaoblenejší náhľad a tlačidlo prehrať.
+  - **Čipy:** rady čipov (série, kvalita zdrojov) nikdy nepretečú: posúvajú sa a pri okraji
+    majú šípku. Čipy kvality sa ukážu, len keď sú zdroje.
   - **Prechody a načítavanie:** prechod na detail s pružinovým pohybom a morfujúci
     `LoadingIndicator` pri čakaní bez obsahu.
 - **Polia:** vyplnené tonálne polia bez obrysu s ikonou (odkaz, kľúč), malým popisom nad
@@ -113,6 +121,18 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   sú vlastné, nie z Material štýlu Slintu, ktorý má pevnú paletu. Pružiny sú aproximované
   kubickými krivkami, lebo Slint nemá fyzikálne animácie.
 
+## História pozerania
+
+Pozícia sa ukladá počas prehrávania (`history.json` vedľa `settings.json`). Pri ďalšom
+spustení toho istého videa pokračuje, kde skončilo. Od 90 % sa video označí ako videné a pri
+seriáli sa do „Pokračovať“ dostane ďalšia epizóda.
+
+- **Import z Nuvio:** číta lokálne súbory Nuvio Desktop (`%APPDATA%\Nuvio`,
+  `nuvio_watch_progress.properties` a `nuvio_watched.properties`).
+- **Import zo Stremia:** prihlási sa do účtu cez verejné API Stremia, načíta knižnicu
+  (rozpozerané a videné) a odhlási sa. Heslo sa nikam neukladá.
+- Import nič neprepíše: novšie miestne údaje majú prednosť.
+
 ## Premenné prostredia
 
 | Premenná | Význam |
@@ -120,7 +140,7 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
 | `ACINEMA_LIBMPV` | Cesta k `libmpv-2.dll` (inak sa hľadá vedľa `AbsoluteCinema.exe`) |
 | `ACINEMA_HUD` | Zapne výkonový HUD hneď po štarte |
 | `ACINEMA_SMOKE` | Automatický test: posúva domovskú obrazovku, otvorí titul, prehrá ukážku, pretáča, loguje výkon a záseky, skončí |
-| `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `play:<url>` rovno prehrá adresu (pre vývoj) |
+| `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `continue` otvorí prvú položku „Pokračovať“, `menu` jej menu, `import-nuvio` spustí import; `play:<url>` rovno prehrá adresu (pre vývoj) |
 | `ACINEMA_THEME` | `light` alebo `dark`: vynúti tému bez uloženia (pre vývoj) |
 | `ACINEMA_PLUGIN_LOG` | Vypisuje `console.log` pluginov a chyby ich JS úloh |
 | `ACINEMA_VSYNC=dwm` | Časovanie snímok podľa kompozítora (`DwmFlush`) namiesto vsyncu ovládača |

@@ -13,6 +13,8 @@ use std::rc::Rc;
 const KIND_CATALOG: i32 = 0;
 const KIND_HERO: i32 = 1;
 const KIND_HEADER: i32 = 2;
+const KIND_CONTINUE: i32 = 3;
+const CONTINUE_ID: i32 = -2;
 const MAX_PAGES: usize = 8;
 const GENRE_ROWS_HOME: usize = 2;
 const GENRE_ROWS_TAB: usize = 10;
@@ -218,6 +220,9 @@ pub fn show(tab: &str, search: &str) {
             cards: Default::default(),
             loading: false,
         }];
+        if tab == "home" && header.is_none() && !crate::continue_watching::is_empty() {
+            shelves.push(continue_shelf());
+        }
         for (i, def) in defs.into_iter().enumerate() {
             let model = Rc::new(VecModel::default());
             shelves.push(Shelf {
@@ -515,4 +520,33 @@ pub fn stats() -> (usize, usize) {
         let h = h.borrow();
         (h.rows.iter().filter(|r| !r.items.is_empty()).count(), h.rows.iter().map(|r| r.items.len()).sum())
     })
+}
+
+fn continue_shelf() -> Shelf {
+    Shelf {
+        id: CONTINUE_ID,
+        kind: KIND_CONTINUE,
+        title: "Pokračovať v pozeraní".into(),
+        cards: Default::default(),
+        loading: false,
+    }
+}
+
+/// Shows or hides the "Continue watching" row on Home as it fills or empties.
+pub fn sync_continue(show: bool) {
+    HOME.with(|h| {
+        let h = h.borrow();
+        if h.tab != "home" || h.model.row_count() == 0 {
+            return;
+        }
+        let at = (0..h.model.row_count()).find(|&i| h.model.row_data(i).is_some_and(|s| s.id == CONTINUE_ID));
+        let hero = h.model.row_data(0).is_some_and(|s| s.kind == KIND_HERO);
+        match (show, at) {
+            (true, None) if hero => h.model.insert(1, continue_shelf()),
+            (false, Some(i)) => {
+                h.model.remove(i);
+            }
+            _ => {}
+        }
+    });
 }

@@ -16,6 +16,13 @@ use std::rc::Rc;
 enum Removed {
     Addon(usize, Addon),
     Repo(usize, Repo),
+    Continue(crate::history::Entry),
+}
+
+/// Snackbar with Undo for a title removed from Continue watching.
+pub fn snack_undo_continue(entry: crate::history::Entry, text: String) {
+    set_undo(Removed::Continue(entry));
+    snack(text, "Späť");
 }
 
 thread_local! {
@@ -99,6 +106,31 @@ pub fn install(ui: &crate::AppWindow) {
         changed();
     });
     ui.on_snack_action_clicked(undo);
+    ui.on_import_nuvio(|| {
+        with_ui(|ui| {
+            ui.set_import_busy(true);
+            ui.set_import_status("".into());
+        });
+        std::thread::spawn(|| {
+            let r = crate::history::import_nuvio();
+            let _ = slint::invoke_from_event_loop(move || imported("Nuvio", r));
+        });
+    });
+    ui.on_import_stremio(|email, password| {
+        let (email, password) = (email.trim().to_string(), password.to_string());
+        if email.is_empty() || password.is_empty() {
+            with_ui(|ui| ui.set_import_status("Zadaj e-mail a heslo k účtu Stremio.".into()));
+            return;
+        }
+        with_ui(|ui| {
+            ui.set_import_busy(true);
+            ui.set_import_status("".into());
+        });
+        std::thread::spawn(move || {
+            let r = crate::history::import_stremio(&email, &password);
+            let _ = slint::invoke_from_event_loop(move || imported("Stremio", r));
+        });
+    });
     ui.on_snack_closed(finalize);
 }
 
@@ -143,9 +175,18 @@ fn set_undo(removed: Removed) {
 
 fn undo() {
     let Some(removed) = UNDO.with(|u| u.borrow_mut().take()) else { return };
+    let removed = match removed {
+        Removed::Continue(e) => {
+            crate::history::restore(e);
+            crate::continue_watching::refresh();
+            return;
+        }
+        other => other,
+    };
     store::update(|s| match removed {
         Removed::Addon(i, addon) => s.addons.insert(i.min(s.addons.len()), addon),
         Removed::Repo(i, repo) => s.plugin_repos.insert(i.min(s.plugin_repos.len()), repo),
+        Removed::Continue(_) => {}
     });
     changed();
     refresh();
@@ -283,5 +324,23 @@ fn add_repo(input: String, replace: Option<usize>) {
                 }
             }
         });
+    });
+}
+
+/// Result of a history import, shown under the import buttons.
+fn imported(from: &str, result: Result<(usize, usize), String>) {
+    let text = match result {
+        Ok((titles, watched)) => {
+            crate::continue_watching::refresh();
+            crate::details::refresh_progress();
+            format!("Import z {from} hotový: {titles} rozpozeraných titulov, {watched} videných videí.")
+        }
+        Err(e) => e,
+    };
+    with_ui(|ui| {
+        ui.set_import_busy(false);
+        // The password is not kept anywhere.
+        ui.set_stremio_password("".into());
+        ui.set_import_status(text.into());
     });
 }

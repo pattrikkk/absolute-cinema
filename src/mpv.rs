@@ -195,6 +195,8 @@ pub enum PlayerEvent {
     Volume(f64),
     Muted(bool),
     Speed(f64),
+    /// The file played to its end.
+    Ended,
     /// Subtitle timing offset in seconds.
     SubDelay(f64),
     /// Selected subtitle track id, or "no".
@@ -366,6 +368,8 @@ fn event_loop(api: &'static Api, handle: Handle, quit: &AtomicBool, emit: impl F
                 }
                 if end.reason == END_FILE_REASON_ERROR {
                     emit(PlayerEvent::Error(api.error(end.error)));
+                } else if end.reason == 0 {
+                    emit(PlayerEvent::Ended);
                 }
             }
             EVENT_PROPERTY_CHANGE => {

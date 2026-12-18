@@ -54,6 +54,19 @@ export struct EpisodeItem {
     selected: bool,
     // Episode still; empty until loaded (or when the addon has none).
     thumb: image,
+    // Watch history: how far it was watched (0..1) and whether it was finished.
+    progress: float,
+    watched: bool,
+}
+
+export struct ContinueItem {
+    title: string,
+    subtitle: string,
+    image: image,
+    loaded: bool,
+    progress: float,
+    up-next: bool,
+    is-series: bool,
 }
 
 export struct StreamItem {
@@ -106,26 +119,47 @@ export global Home {
     callback open(int, int);
     callback hero-open();
     callback open-settings();
+    // Continue watching row and its context menu.
+    in-out property <[ContinueItem]> continue-items;
+    in-out property <bool> menu-open;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <int> menu-idx;
+    in-out property <bool> menu-up-next;
+    in-out property <bool> menu-series;
+    callback continue-open(int);
+    callback continue-action(int, int);
 }
 
 // ------------------------------------------------------------------ Browse
 
+// Carousel item (M3 Expressive carousel): the poster is shown through a
+// rounded mask. Items at the row's edges are masked narrower instead of being
+// cut by the edge, and the poster stays centred in its mask (parallax).
 component PosterCard inherits Rectangle {
     in property <Card> data;
     in property <length> card-width;
     in property <bool> focused;
+    // Visible part of the item: offset and width inside its slot.
+    in property <length> mask-x: 0px;
+    in property <length> mask-w: root.card-width;
     callback clicked;
+    property <bool> full: root.mask-w >= root.card-width - 1px;
     width: card-width;
     height: card-width * 1.5;
     accessible-role: list-item;
     accessible-label: root.data.title;
     accessible-action-default => { root.clicked(); }
 
-    Rectangle {
-        border-radius: Shape.medium;
+    mask := Rectangle {
+        x: root.mask-x;
+        width: root.mask-w;
+        visible: root.mask-w > 4px;
+        border-radius: ta.pressed ? Shape.large : ta.has-hover || root.focused ? Shape.large-increased : Shape.extra-large;
+        animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
         background: Theme.surface-container-high;
         clip: true;
-        if !root.data.loaded : Text {
+        if !root.data.loaded && root.full : Text {
             width: parent.width - 24px;
             text: root.data.title;
             color: Theme.on-surface-variant;
@@ -134,7 +168,8 @@ component PosterCard inherits Rectangle {
             horizontal-alignment: center;
         }
         Image {
-            width: parent.width;
+            x: (parent.width - self.width) / 2;
+            width: root.card-width;
             height: parent.height;
             source: root.data.image;
             image-fit: cover;
@@ -142,14 +177,14 @@ component PosterCard inherits Rectangle {
             animate opacity { duration: Motion.short4; }
         }
         // Title on hover or keyboard focus, on a scrim so it reads over any poster.
-        if ta.has-hover || root.focused : Rectangle {
+        if (ta.has-hover || root.focused) && root.full : Rectangle {
             y: parent.height - self.height;
             height: min(parent.height, 96px);
             background: @linear-gradient(0deg, Theme.scrim.with-alpha(0.85) 0%, Theme.scrim.with-alpha(0) 100%);
             Text {
-                x: 12px;
-                y: parent.height - self.height - 12px;
-                width: parent.width - 24px;
+                x: 14px;
+                y: parent.height - self.height - 14px;
+                width: parent.width - 28px;
                 text: root.data.title;
                 color: Media.on-surface;
                 font-size: Type.title-small;
@@ -158,11 +193,23 @@ component PosterCard inherits Rectangle {
             }
         }
         Rectangle {
-            background: Theme.on-surface.with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
+            background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+        }
+        Ripple {
+            border-radius: parent.border-radius;
+            pressed: ta.pressed;
+            px: ta.pressed-x;
+            py: ta.pressed-y;
         }
     }
-    if root.focused : FocusRing { radius: Shape.medium; }
+    if root.focused : FocusRing {
+        x: root.mask-x;
+        width: root.mask-w;
+        radius: mask.border-radius;
+    }
     ta := TouchArea {
+        x: root.mask-x;
+        width: root.mask-w;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -238,10 +285,16 @@ component ShelfStrip inherits Rectangle {
         content-width: max(root.width, root.content-w);
         animate content-x { duration: Motion.medium4; easing: Easing.standard; }
         for card[i] in root.shelf.cards : PosterCard {
+            // Slot position on screen, and the part between the row's edges.
+            property <length> sx: root.pad + i * root.step + fl.content-x;
+            property <length> vis-left: max(0px, root.pad - self.sx);
+            property <length> vis-right: min(root.card-w, root.width - root.pad - self.sx);
             x: root.pad + i * root.step;
             y: 8px;
             data: card;
             card-width: root.card-w;
+            mask-x: self.vis-left;
+            mask-w: max(0px, self.vis-right - self.vis-left);
             focused: fs.has-focus && i == root.cursor;
             clicked => { Home.open(card.shelf, card.idx); }
         }
@@ -251,7 +304,7 @@ component ShelfStrip inherits Rectangle {
                 y: 8px;
                 width: root.card-w;
                 height: root.card-h;
-                border-radius: Shape.medium;
+                border-radius: Shape.extra-large;
                 background: Theme.surface-container;
             }
         }
@@ -357,6 +410,270 @@ component HeroBanner inherits Rectangle {
     }
 }
 
+// "Continue watching" item: a wide still with the title, what is left, and an
+// Expressive progress bar. Right-click (or the ⋮ button) opens its menu.
+component ContinueCard inherits Rectangle {
+    in property <ContinueItem> data;
+    in property <int> idx;
+    in property <length> card-width;
+    in property <length> mask-x: 0px;
+    in property <length> mask-w: root.card-width;
+    property <length> img-h: root.card-width * 9 / 16;
+    property <bool> full: root.mask-w >= root.card-width - 1px;
+    width: root.card-width;
+    height: root.img-h + 60px;
+    accessible-role: list-item;
+    accessible-label: root.data.title;
+    accessible-description: root.data.subtitle;
+    accessible-action-default => { Home.continue-open(root.idx); }
+
+    function open-menu(x: length, y: length) {
+        Home.menu-idx = root.idx;
+        Home.menu-up-next = root.data.up-next;
+        Home.menu-series = root.data.is-series;
+        Home.menu-x = x;
+        Home.menu-y = y;
+        Home.menu-open = true;
+    }
+
+    mask := Rectangle {
+        x: root.mask-x;
+        y: 0;
+        width: root.mask-w;
+        height: root.img-h;
+        visible: root.mask-w > 4px;
+        border-radius: ta.pressed ? Shape.large : ta.has-hover ? Shape.extra-large-increased : Shape.extra-large;
+        animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+        background: Theme.surface-container-high;
+        clip: true;
+        Image {
+            x: (parent.width - self.width) / 2;
+            width: root.card-width;
+            height: parent.height;
+            source: root.data.image;
+            image-fit: cover;
+            opacity: root.data.loaded ? 1 : 0;
+            animate opacity { duration: Motion.short4; }
+        }
+        Rectangle {
+            background: @linear-gradient(0deg, Theme.scrim.with-alpha(0.6) 0%, Theme.scrim.with-alpha(0) 45%);
+        }
+        Rectangle {
+            background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+        }
+        Ripple {
+            border-radius: parent.border-radius;
+            pressed: ta.pressed;
+            px: ta.pressed-x - root.mask-x;
+            py: ta.pressed-y;
+        }
+        if root.data.up-next : Rectangle {
+            x: 12px;
+            y: 12px;
+            width: next-t.preferred-width + 20px;
+            height: 28px;
+            border-radius: 14px;
+            background: Theme.tertiary-container;
+            next-t := Text {
+                text: "Ďalšia epizóda";
+                color: Theme.on-tertiary-container;
+                font-size: Type.label-medium;
+                font-weight: Type.medium;
+            }
+        }
+        // Play: a tonal circle that grows in on hover.
+        if root.full : Rectangle {
+            property <length> d: ta.has-hover ? 56px : 0px;
+            animate d { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+            x: (parent.width - self.d) / 2;
+            y: (parent.height - self.d) / 2;
+            width: self.d;
+            height: self.d;
+            border-radius: self.d / 2;
+            background: Theme.primary-container;
+            visible: self.d > 2px;
+            Icon {
+                icon: Icons.play;
+                filled: true;
+                size: 28px;
+                color: Theme.on-primary-container;
+            }
+        }
+        // Expressive linear progress: rounded indicator, gap, track, stop dot.
+        if root.data.progress > 0 && root.full : Rectangle {
+            x: 14px;
+            y: parent.height - 14px - self.height;
+            width: parent.width - 28px;
+            height: 6px;
+            property <length> act: max(6px, (self.width - 10px) * root.data.progress);
+            Rectangle {
+                x: 0;
+                width: parent.act;
+                border-radius: 3px;
+                background: Media.primary;
+            }
+            Rectangle {
+                x: parent.act + 4px;
+                width: max(0px, parent.width - self.x);
+                border-radius: 3px;
+                background: Media.on-surface.with-alpha(0.35);
+            }
+        }
+    }
+    if root.full : VerticalLayout {
+        y: root.img-h + 8px;
+        height: 52px;
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: root.data.title;
+            color: Theme.on-surface;
+            font-size: Type.title-small;
+            font-weight: Type.medium;
+            overflow: elide;
+        }
+        Text {
+            text: root.data.subtitle;
+            color: Theme.on-surface-variant;
+            font-size: Type.body-small;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        x: root.mask-x;
+        y: 0;
+        width: root.mask-w;
+        height: root.img-h;
+        mouse-cursor: pointer;
+        clicked => { Home.continue-open(root.idx); }
+        pointer-event(ev) => {
+            if ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up {
+                root.open-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    if ta.has-hover && root.full : IconButton {
+        x: root.width - self.width - 6px;
+        y: 6px;
+        icon: Icons.more;
+        media: true;
+        label: "Možnosti";
+        tab-stop: false;
+        clicked => { root.open-menu(self.absolute-position.x + 8px, self.absolute-position.y + self.height); }
+    }
+}
+
+// The "Continue watching" row: a carousel of wide items.
+component ContinueStrip inherits Rectangle {
+    in property <string> title;
+    in property <length> pad;
+    in property <length> gap;
+    in property <length> card-w;
+    property <length> step: root.card-w + root.gap;
+    property <int> n: Home.continue-items.length;
+    property <length> content-w: root.pad * 2 + root.n * root.step - root.gap;
+    property <length> max-scroll: max(0px, root.content-w - root.width);
+    property <length> page: max(root.step, floor((root.width - 2 * root.pad) / root.step) * root.step);
+    HorizontalLayout {
+        x: root.pad;
+        y: 0;
+        width: root.width - 2 * root.pad + 8px;
+        height: 48px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.title;
+            color: Theme.on-surface;
+            font-size: Type.title-large;
+            font-weight: Type.medium;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.max-scroll > 0 : IconButton {
+            icon: Icons.left;
+            label: "Predchádzajúce";
+            tab-stop: false;
+            enabled: fl.content-x < -1px;
+            clicked => { fl.content-x = min(0px, fl.content-x + root.page); }
+        }
+        if root.max-scroll > 0 : IconButton {
+            icon: Icons.right;
+            label: "Ďalšie";
+            tab-stop: false;
+            enabled: -fl.content-x < root.max-scroll - 1px;
+            clicked => { fl.content-x = max(-root.max-scroll, fl.content-x - root.page); }
+        }
+    }
+    fl := Flickable {
+        y: 52px;
+        height: root.height - 52px;
+        interactive: false;
+        content-width: max(root.width, root.content-w);
+        animate content-x { duration: Motion.medium4; easing: Easing.standard; }
+        for c[i] in Home.continue-items : ContinueCard {
+            property <length> sx: root.pad + i * root.step + fl.content-x;
+            property <length> vis-left: max(0px, root.pad - self.sx);
+            property <length> vis-right: min(root.card-w, root.width - root.pad - self.sx);
+            x: root.pad + i * root.step;
+            y: 8px;
+            data: c;
+            idx: i;
+            card-width: root.card-w;
+            mask-x: self.vis-left;
+            mask-w: max(0px, self.vis-right - self.vis-left);
+        }
+    }
+}
+
+// One item of the Expressive context menu.
+component MenuRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> danger;
+    callback clicked;
+    height: 44px;
+    border-radius: ta.pressed ? Shape.large : Shape.medium;
+    animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    property <color> content: root.danger ? Theme.error : Theme.on-surface;
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: root.content.with-alpha(ta.has-hover ? State.hover : 0);
+    }
+    Ripple {
+        border-radius: parent.border-radius;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+        tint: root.content;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            size: 20px;
+            color: root.danger ? Theme.error : Theme.on-surface-variant;
+        }
+        Text {
+            text: root.text;
+            color: root.content;
+            font-size: Type.body-large;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component ShelfRow inherits Rectangle {
     in property <Shelf> shelf;
     in property <length> view-w;
@@ -369,8 +686,11 @@ component ShelfRow inherits Rectangle {
     in property <string> tab;
     callback reveal();
     property <length> hero-h: clamp(view-w * 0.5, 420px, max(420px, view-h * 0.8));
+    // Continue watching: items two poster slots wide.
+    property <length> wide-w: root.card-w * 2 + root.gap;
     height: shelf.kind == 1 ? hero-h
         : shelf.kind == 2 ? header.preferred-height
+        : shelf.kind == 3 ? 52px + 8px + root.wide-w * 9 / 16 + 76px
         : card-w * 1.5 + 92px;
 
     if root.shelf.kind == 1 : HeroBanner {
@@ -409,6 +729,12 @@ component ShelfRow inherits Rectangle {
             }
         }
     }
+    if root.shelf.kind == 3 : ContinueStrip {
+        title: root.shelf.title;
+        pad: root.pad;
+        gap: root.gap;
+        card-w: root.wide-w;
+    }
     if root.shelf.kind == 0 : ShelfStrip {
         shelf: root.shelf;
         pad: root.pad;
@@ -421,84 +747,6 @@ component ShelfRow inherits Rectangle {
 
 // ----------------------------------------------------------------- Details
 
-// Season tabs: one Tab stop; Left/Right switch seasons (selection follows focus).
-component SeasonTabs inherits Rectangle {
-    in property <[SeasonItem]> seasons;
-    in property <int> season;
-    in property <int> season-index;
-    callback select(int);
-    height: 48px;
-    accessible-role: tab-list;
-    accessible-label: "Série";
-    Divider {
-        y: parent.height - 1px;
-        width: parent.width;
-    }
-    tabs-fl := Flickable {
-        interactive: false;
-        content-width: row.preferred-width;
-        row := HorizontalLayout {
-            for s[i] in root.seasons : Rectangle {
-                property <bool> on: s.number == root.season;
-                width: tab-label.preferred-width + 32px;
-                accessible-role: tab;
-                accessible-label: s.label;
-                accessible-item-selectable: true;
-                accessible-item-selected: self.on;
-                accessible-action-default => { root.select(s.number); }
-                Rectangle {
-                    background: Theme.on-surface.with-alpha(tab-ta.pressed ? State.pressed : tab-ta.has-hover ? State.hover : 0);
-                }
-                tab-label := Text {
-                    text: s.label;
-                    color: parent.on ? Theme.primary : Theme.on-surface-variant;
-                    font-size: Type.title-small;
-                    font-weight: parent.on ? Type.emphasized : Type.medium;
-                }
-                if s.number == root.season : Rectangle {
-                    x: (parent.width - self.width) / 2;
-                    y: parent.height - 3px;
-                    width: max(24px, tab-label.preferred-width);
-                    height: 3px;
-                    border-radius: 1.5px;
-                    background: Theme.primary;
-                }
-                if s.number == root.season && fs.has-focus : Rectangle {
-                    x: 2px;
-                    y: 4px;
-                    width: parent.width - 4px;
-                    height: parent.height - 10px;
-                    border-radius: Shape.small;
-                    border-width: 3px;
-                    border-color: Theme.secondary;
-                }
-                tab-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.select(s.number); }
-                }
-            }
-        }
-    }
-    fs := FocusScope {
-        x: 0;
-        width: 0;
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.RightArrow && root.season-index + 1 < root.seasons.length {
-                root.select(root.seasons[root.season-index + 1].number);
-                return accept;
-            }
-            if event.text == Key.LeftArrow && root.season-index > 0 {
-                root.select(root.seasons[root.season-index - 1].number);
-                return accept;
-            }
-            reject
-        }
-    }
-}
-
-// Three-line list item. Selected: container color plus a play icon in place
-// of the episode number, so selection does not rely on color alone.
 component EpisodeRow inherits Rectangle {
     in property <EpisodeItem> data;
     callback clicked;
@@ -513,6 +761,8 @@ component EpisodeRow inherits Rectangle {
 
     Rectangle {
         y: 2px;
+        // Clear of the list's scrollbar.
+        width: parent.width - 14px;
         height: parent.height - 4px;
         border-radius: Shape.large;
         background: root.data.selected ? Theme.secondary-container : transparent;
@@ -567,6 +817,32 @@ component EpisodeRow inherits Rectangle {
                         color: Media.on-surface;
                         font-size: Type.label-medium;
                         font-weight: Type.medium;
+                    }
+                }
+                // Watch history: progress along the bottom, a check when watched.
+                if root.data.progress > 0 && !root.data.watched : Rectangle {
+                    y: parent.height - 4px;
+                    height: 4px;
+                    background: Media.on-surface.with-alpha(0.3);
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * root.data.progress;
+                        background: Media.primary;
+                    }
+                }
+                if root.data.watched : Rectangle {
+                    x: parent.width - self.width - 6px;
+                    y: 6px;
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 13px;
+                    background: Theme.primary;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: "Videné";
+                    Icon {
+                        icon: Icons.check;
+                        size: 18px;
+                        color: Theme.on-primary;
                     }
                 }
                 // Play affordance: full on the selected episode, a hint on hover.
@@ -699,6 +975,63 @@ component FilterChip inherits Rectangle {
 
 // One source as a card: a large quality badge to scan by, the addon's name
 // and title, technical tags and size, then the addon's own description.
+// A row of chips that never overflows its space: it scrolls sideways, and
+// arrow buttons over a fade at the edge page it when the chips do not fit.
+component ChipRow inherits Rectangle {
+    in property <string> label;
+    // Colour behind the row, for the edge fades.
+    in property <color> fade: Theme.surface;
+    height: 48px;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    property <length> overflow: max(0px, row.preferred-width - root.width);
+    property <bool> can-left: fl.content-x < -1px;
+    property <bool> can-right: -fl.content-x < root.overflow - 1px;
+    public function reveal(x: length, w: length) {
+        if x + fl.content-x < 48px {
+            fl.content-x = min(0px, -(x - 48px));
+        } else if x + w + fl.content-x > root.width - 48px {
+            fl.content-x = max(-root.overflow, -(x + w - root.width + 48px));
+        }
+    }
+    fl := Flickable {
+        content-width: max(root.width, row.preferred-width);
+        animate content-x { duration: Motion.medium4; easing: Easing.standard; }
+        row := HorizontalLayout {
+            y: (root.height - 32px) / 2;
+            height: 32px;
+            spacing: 8px;
+            alignment: start;
+            @children
+        }
+    }
+    if root.can-left : Rectangle {
+        x: 0;
+        width: 64px;
+        background: @linear-gradient(90deg, root.fade 55%, root.fade.with-alpha(0) 100%);
+        IconButton {
+            x: 0;
+            icon: Icons.left;
+            label: "Posunúť doľava";
+            tab-stop: false;
+            clicked => { fl.content-x = min(0px, fl.content-x + root.width * 0.7); }
+        }
+    }
+    if root.can-right : Rectangle {
+        x: root.width - self.width;
+        width: 64px;
+        background: @linear-gradient(90deg, root.fade.with-alpha(0) 0%, root.fade 45%);
+        IconButton {
+            x: parent.width - self.width;
+            icon: Icons.right;
+            label: "Posunúť doprava";
+            tab-stop: false;
+            clicked => { fl.content-x = max(-root.overflow, fl.content-x - root.width * 0.7); }
+        }
+    }
+}
+
 component StreamRow inherits Rectangle {
     in property <StreamItem> data;
     in property <bool> first;
@@ -713,6 +1046,8 @@ component StreamRow inherits Rectangle {
 
     card := Rectangle {
         y: 3px;
+        // Clear of the list's scrollbar.
+        width: parent.width - 12px;
         height: parent.height - 6px;
         border-radius: ta.pressed ? Shape.small : Shape.large;
         animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
@@ -735,6 +1070,7 @@ component StreamRow inherits Rectangle {
     }
     body := HorizontalLayout {
         y: 3px;
+        width: parent.width - 12px;
         padding: 12px;
         spacing: 14px;
         // Quality badge: tonal square that rounds out on hover.
@@ -976,37 +1312,55 @@ component SeekBar inherits Rectangle {
 
 // ------------------------------------------------------------------ Window
 
-// Search button at the top of the rail: a tonal rounded square that turns
-// round while pressed (Expressive shape change).
+// Search FAB of the navigation rail (M3 Expressive): a 56px tonal rounded
+// square that turns round while the search view is open or while pressed. In
+// the expanded rail it becomes an extended FAB with a label.
 component RailSearchButton inherits Rectangle {
     in property <bool> selected;
+    in property <bool> expanded;
     callback clicked;
+    property <bool> round: root.selected || ta.pressed;
+    property <color> content: root.selected ? Theme.on-primary : Theme.on-primary-container;
     x: 20px;
-    width: 56px;
+    width: root.expanded ? 136px : 56px;
+    animate width { duration: Motion.spatial-default; easing: Easing.spatial-default; }
     height: 56px;
-    border-radius: ta.pressed ? self.height / 2 : Shape.large;
+    border-radius: root.round ? self.height / 2 : Shape.large;
     animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
-    background: root.selected ? Theme.primary-container : Theme.surface-container-high;
+    background: root.selected ? Theme.primary : Theme.primary-container;
     animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+    clip: true;
     accessible-role: button;
     accessible-label: "Hľadať (/)";
     accessible-action-default => { root.clicked(); }
     forward-focus: fs;
     Rectangle {
         border-radius: parent.border-radius;
-        background: (root.selected ? Theme.on-primary-container : Theme.on-surface)
-            .with-alpha(ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+        background: root.content.with-alpha(ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
     }
     Ripple {
         border-radius: parent.border-radius;
         pressed: ta.pressed;
         px: ta.pressed-x;
         py: ta.pressed-y;
-        tint: root.selected ? Theme.on-primary-container : Theme.on-surface;
+        tint: root.content;
     }
     Icon {
+        x: 16px;
         icon: root.selected ? Icons.search-fill : Icons.search;
-        color: root.selected ? Theme.on-primary-container : Theme.on-surface-variant;
+        color: root.content;
+    }
+    Text {
+        x: 52px;
+        height: parent.height;
+        text: "Hľadať";
+        color: root.content;
+        font-size: Type.label-large;
+        font-weight: Type.medium;
+        vertical-alignment: center;
+        opacity: root.expanded ? 1 : 0;
+        animate opacity { duration: Motion.effects-default; easing: Easing.effects-default; }
+        accessible-role: none;
     }
     if fs.has-focus : FocusRing {
         radius: root.border-radius;
@@ -1018,6 +1372,7 @@ component RailSearchButton inherits Rectangle {
     fs := FocusScope {
         x: 0;
         width: 0;
+        focus-on-click: false;
         key-pressed(event) => {
             if event.text == Key.Return || event.text == " " {
                 root.clicked();
@@ -1119,10 +1474,12 @@ export component AppWindow inherits Window {
         Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    // Navigation rail (96px, hidden on the player). `rail-expanded` is kept
-    // only so older settings files still load.
+    // Navigation rail (M3 Expressive): collapsed 96px, expanded 220px
+    // (the choice is saved); hidden on the player.
     in-out property <bool> rail-expanded;
-    property <length> rail-w: root.page == 2 ? 0px : 96px;
+    property <length> rail-open: root.rail-expanded ? 220px : 96px;
+    animate rail-open { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+    property <length> rail-w: root.page == 2 ? 0px : root.rail-open;
 
     // Search view opened from the rail: results while typing.
     in-out property <bool> quick-open;
@@ -1145,7 +1502,8 @@ export component AppWindow inherits Window {
     property <length> avail: lv.visible-width - 2 * pad;
     property <length> top-inset: root.tab == "search" ? 104px : 0px;
     out property <int> shelf-cols: max(3, floor((avail + gap) / (min-card + gap)));
-    out property <length> card-w: max(80px, (avail - (shelf-cols - 1) * gap) / shelf-cols);
+    // Carousel: full items plus a narrower masked one peeking at the edge.
+    out property <length> card-w: max(80px, (avail - shelf-cols * gap) / (shelf-cols + 0.4));
 
     // Details
     in property <string> detail-title;
@@ -1159,6 +1517,8 @@ export component AppWindow inherits Window {
     in property <int> season;
     in property <int> season-index;
     in property <[EpisodeItem]> episodes;
+    // Episode row to scroll to (Continue watching); -1 for none.
+    in-out property <int> episode-reveal: -1;
     in property <[StreamItem]> streams;
     // Quality filter: counts for [all, 4K, 1080p, 720p, other] and the chosen one.
     in property <[int]> stream-counts: [0, 0, 0, 0, 0];
@@ -1180,6 +1540,13 @@ export component AppWindow inherits Window {
     in-out property <string> addon-input;
     in-out property <string> repo-input;
     in-out property <string> tmdb-key;
+    // Watch history import.
+    in property <bool> import-busy;
+    in property <string> import-status;
+    in-out property <string> stremio-email;
+    in-out property <string> stremio-password;
+    callback import-nuvio();
+    callback import-stremio(string, string);
 
     // Snackbar: Rust sets the text and action, then bumps the serial.
     in property <string> snack-text;
@@ -1319,6 +1686,10 @@ export component AppWindow inherits Window {
     public function set-quick-text(t: string) {
         quick-input.text = t;
     }
+    // Test aid: shows the end of Settings.
+    public function scroll-settings-to-end() {
+        sv.content-y = -10000px;
+    }
     public function open-search() {
         if root.page != 2 {
             root.quick-open = true;
@@ -1331,6 +1702,10 @@ export component AppWindow inherits Window {
 
     keys := FocusScope {
         key-pressed(event) => {
+            if Home.menu-open && event.text == Key.Escape {
+                Home.menu-open = false;
+                return accept;
+            }
             if event.text == Key.F3 {
                 root.perf-visible = !root.perf-visible;
                 return accept;
@@ -1416,7 +1791,8 @@ export component AppWindow inherits Window {
             x: 0;
             width: root.rail-w;
             clip: true;
-            background: Theme.surface;
+            background: root.rail-expanded ? Theme.surface-container-low : Theme.surface;
+            animate background { duration: Motion.effects-default; easing: Easing.effects-default; }
             accessible-role: navigation;
             accessible-label: "Hlavná navigácia";
             VerticalLayout {
@@ -1424,17 +1800,29 @@ export component AppWindow inherits Window {
                 padding-bottom: 24px;
                 spacing: 4px;
                 Rectangle {
+                    height: 48px;
+                    IconButton {
+                        x: 24px;
+                        icon: root.rail-expanded ? Icons.menu-open : Icons.menu;
+                        label: root.rail-expanded ? "Zbaliť navigáciu" : "Rozbaliť navigáciu";
+                        clicked => { root.set-rail-expanded(!root.rail-expanded); }
+                    }
+                }
+                Rectangle { height: 4px; }
+                Rectangle {
                     height: 56px;
                     RailSearchButton {
+                        expanded: root.rail-expanded;
                         selected: root.quick-open || (root.page == 0 && root.tab == "search");
                         clicked => { root.open-search(); }
                     }
                 }
-                Rectangle { height: 12px; }
+                Rectangle { height: 28px; }
                 RailItem {
                     icon: Icons.home;
                     icon-selected: Icons.home-fill;
                     text: "Domov";
+                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "home";
                     clicked => { root.select-tab("home"); }
                 }
@@ -1442,6 +1830,7 @@ export component AppWindow inherits Window {
                     icon: Icons.movie;
                     icon-selected: Icons.movie-fill;
                     text: "Filmy";
+                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "movie";
                     clicked => { root.select-tab("movie"); }
                 }
@@ -1449,6 +1838,7 @@ export component AppWindow inherits Window {
                     icon: Icons.tv;
                     icon-selected: Icons.tv-fill;
                     text: "Seriály";
+                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "series";
                     clicked => { root.select-tab("series"); }
                 }
@@ -1457,6 +1847,7 @@ export component AppWindow inherits Window {
                     icon: Icons.settings;
                     icon-selected: Icons.settings-fill;
                     text: "Nastavenia";
+                    expanded: root.rail-expanded;
                     selected: root.page == 3;
                     clicked => { root.open-settings(); }
                 }
@@ -1600,14 +1991,23 @@ export component AppWindow inherits Window {
                         font-size: Type.body-medium;
                         wrap: word-wrap;
                     }
-                    if root.detail-is-series : SeasonTabs {
-                        seasons: root.seasons;
-                        season: root.season;
-                        season-index: root.season-index;
-                        select(n) => { root.select-season(n); }
+                    if root.detail-is-series && root.seasons.length > 1 : ChipRow {
+                        label: "Série";
+                        fade: Theme.surface;
+                        for se[i] in root.seasons : FilterChip {
+                            text: se.label;
+                            selected: i == root.season-index;
+                            clicked => { root.select-season(se.number); }
+                        }
                     }
                     if root.detail-is-series : ep-lv := ListView {
                         vertical-stretch: 1;
+                        property <int> want: root.episode-reveal;
+                        changed want => {
+                            if self.want >= 0 {
+                                self.content-y = -max(0px, self.want * 116px - 116px);
+                            }
+                        }
                         for ep in root.episodes : EpisodeRow {
                             data: ep;
                             clicked => { root.select-episode(ep.idx); }
@@ -1690,15 +2090,11 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        // Quality filter, shown once there is more than one quality.
-                        if root.stream-counts[0] > 0 && root.stream-counts[0] != max(root.stream-counts[1],
-                                max(root.stream-counts[2], max(root.stream-counts[3], root.stream-counts[4]))) : HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            spacing: 8px;
-                            alignment: start;
-                            accessible-role: AccessibleRole.groupbox;
-                            accessible-label: "Kvalita";
+                        // Quality filter: only with streams of more than one quality.
+                        if root.streams.length > 0 && root.stream-counts[0] > 0 && root.stream-counts[0] != max(root.stream-counts[1],
+                                max(root.stream-counts[2], max(root.stream-counts[3], root.stream-counts[4]))) : ChipRow {
+                            label: "Kvalita";
+                            fade: Theme.surface-container-low;
                             for q[i] in ["Všetky", "4K", "1080p", "720p", "Iné"] : FilterChip {
                                 visible: i == 0 || root.stream-counts[i] > 0;
                                 width: self.visible ? self.preferred-width : 0px;
@@ -1961,6 +2357,61 @@ export component AppWindow inherits Window {
                         }
                     }
 
+                    SectionHeader {
+                        title: "História pozerania";
+                        hint: "Prenes rozpozerané filmy a seriály a videné epizódy z Nuvio alebo zo Stremia. Novšie údaje v tomto počítači sa neprepíšu.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Importovať z Nuvio";
+                            variant: 1;
+                            enabled: !root.import-busy;
+                            clicked => { root.import-nuvio(); }
+                        }
+                    }
+                    Rectangle { height: 8px; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        TextField {
+                            horizontal-stretch: 1;
+                            label: "E-mail účtu Stremio";
+                            leading-icon: Icons.mail;
+                            text <=> root.stremio-email;
+                        }
+                        TextField {
+                            horizontal-stretch: 1;
+                            label: "Heslo";
+                            leading-icon: Icons.key;
+                            password: true;
+                            text <=> root.stremio-password;
+                            accepted(text) => { root.import-stremio(root.stremio-email, text); }
+                        }
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 8px;
+                            Button {
+                                text: "Importovať zo Stremia";
+                                variant: 1;
+                                enabled: !root.import-busy;
+                                clicked => { root.import-stremio(root.stremio-email, root.stremio-password); }
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Heslo sa použije len na prihlásenie do Stremia a neuloží sa.";
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-small;
+                        wrap: word-wrap;
+                    }
+                    if root.import-busy : LinearProgress { }
+                    if root.import-status != "" : Text {
+                        text: root.import-status;
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-medium;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 16px; }
                     SectionHeader {
                         title: "TMDB";
                         hint: "Niektoré pluginy potrebujú vlastný API kľúč (zadarmo na themoviedb.org).";
@@ -2306,7 +2757,7 @@ export component AppWindow inherits Window {
             property <bool> has-text: quick-input.text != "";
             property <length> grow: root.quick-open ? 0px : -12px;
             animate grow { duration: Motion.spatial-default; easing: Easing.spatial-default; }
-            x: 108px;
+            x: root.rail-w + 12px;
             y: 12px + self.grow;
             width: min(760px, parent.width - self.x - 24px);
             height: min(body.preferred-height, parent.height - 36px);
@@ -2455,6 +2906,84 @@ export component AppWindow inherits Window {
                         all-ta := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { root.quick-submit(quick-input.text); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- Context menu
+        // Expressive menu for a Continue watching item: two groups of rounded
+        // rows, growing in from the pointer with a spring.
+        if Home.menu-open : TouchArea {
+            clicked => { Home.menu-open = false; }
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
+                    Home.menu-open = false;
+                }
+            }
+        }
+        ctx := Rectangle {
+            property <length> grow: Home.menu-open ? 0px : -10px;
+            animate grow { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+            x: clamp(Home.menu-x, 8px, parent.width - self.width - 8px);
+            y: clamp(Home.menu-y, 8px, parent.height - self.height - 8px) + self.grow;
+            width: 296px;
+            height: menu-col.preferred-height;
+            opacity: Home.menu-open ? 1 : 0;
+            animate opacity { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+            visible: self.opacity > 0.01;
+            accessible-role: AccessibleRole.list;
+            accessible-label: "Možnosti";
+            menu-col := VerticalLayout {
+                spacing: 2px;
+                Rectangle {
+                    height: g1.preferred-height;
+                    border-radius: Shape.large;
+                    background: Theme.surface-container-high;
+                    drop-shadow-blur: 10px;
+                    drop-shadow-offset-y: 3px;
+                    drop-shadow-color: #00000050;
+                    g1 := VerticalLayout {
+                        padding: 4px;
+                        spacing: 2px;
+                        MenuRow {
+                            icon: Icons.play;
+                            text: Home.menu-up-next ? "Prehrať ďalšiu epizódu" : "Pokračovať";
+                            clicked => { Home.continue-action(Home.menu-idx, 0); }
+                        }
+                        if !Home.menu-up-next : MenuRow {
+                            icon: Icons.reset;
+                            text: "Prehrať od začiatku";
+                            clicked => { Home.continue-action(Home.menu-idx, 1); }
+                        }
+                        MenuRow {
+                            icon: Icons.info;
+                            text: Home.menu-series ? "Všetky epizódy" : "Zobraziť detail";
+                            clicked => { Home.continue-action(Home.menu-idx, 4); }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: g2.preferred-height;
+                    border-radius: Shape.large;
+                    background: Theme.surface-container-high;
+                    drop-shadow-blur: 10px;
+                    drop-shadow-offset-y: 3px;
+                    drop-shadow-color: #00000050;
+                    g2 := VerticalLayout {
+                        padding: 4px;
+                        spacing: 2px;
+                        MenuRow {
+                            icon: Icons.check;
+                            text: Home.menu-series ? "Označiť epizódu ako videnú" : "Označiť ako videné";
+                            clicked => { Home.continue-action(Home.menu-idx, 2); }
+                        }
+                        MenuRow {
+                            icon: Icons.close;
+                            text: "Odstrániť z Pokračovať";
+                            danger: true;
+                            clicked => { Home.continue-action(Home.menu-idx, 3); }
                         }
                     }
                 }

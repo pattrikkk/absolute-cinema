@@ -37,6 +37,8 @@ struct DetailState {
     /// What the current source search is for, so it can be re-run after the
     /// user adds sources in Settings.
     last_target: Option<Target>,
+    /// Episode to select once the episode list arrives (Continue watching).
+    pending_video: Option<String>,
 }
 
 thread_local! {
@@ -73,7 +75,92 @@ pub fn install(ui: &crate::AppWindow) {
             Some((stream, player_title(&d)))
         });
         if let Some((stream, title)) = picked {
+            crate::set_playing(DETAIL.with(|d| playing_entry(&d.borrow())));
             crate::play(stream, title);
+        }
+    });
+}
+
+/// History entry for what is about to play: the movie or selected episode.
+fn playing_entry(d: &DetailState) -> Option<crate::history::Entry> {
+    let m = &d.meta;
+    if m.id.is_empty() {
+        return None;
+    }
+    let mut e = crate::history::Entry {
+        meta_id: m.id.clone(),
+        kind: if m.kind.is_empty() { "movie".into() } else { m.kind.clone() },
+        name: m.name.clone(),
+        poster: m.poster.clone(),
+        background: m.background.clone(),
+        video_id: m.id.clone(),
+        ..Default::default()
+    };
+    if let Some(ep) = d.selected.and_then(|i| d.season_episodes.get(i)) {
+        e.kind = "series".into();
+        e.video_id = ep.id.clone();
+        e.season = Some(ep.season);
+        e.episode = Some(ep.episode);
+        e.episode_title = ep.title.clone();
+        e.thumbnail = ep.thumbnail.clone();
+    } else if d.detail.as_ref().is_some_and(|x| !x.episodes.is_empty()) {
+        // A series with no episode picked: nothing to resume.
+        return None;
+    }
+    Some(e)
+}
+
+/// Episodes in watching order: seasons 1.. first, specials (0) last.
+fn ordered(episodes: &[Episode]) -> Vec<&Episode> {
+    let mut v: Vec<&Episode> = episodes.iter().collect();
+    v.sort_by_key(|e| (if e.season == 0 { u32::MAX } else { e.season }, e.episode));
+    v
+}
+
+/// The episode after `video_id`, as a history entry based on `base`.
+pub fn next_in(episodes: &[Episode], video_id: &str, base: &crate::history::Entry) -> Option<crate::history::Entry> {
+    let list = ordered(episodes);
+    let i = list.iter().position(|e| e.id == video_id)?;
+    let n = list.get(i + 1)?;
+    if n.season == 0 {
+        return None;
+    }
+    Some(crate::history::Entry {
+        video_id: n.id.clone(),
+        season: Some(n.season),
+        episode: Some(n.episode),
+        episode_title: n.title.clone(),
+        thumbnail: n.thumbnail.clone(),
+        position: 0.0,
+        duration: 0.0,
+        ..base.clone()
+    })
+}
+
+/// The episode after the one that just played, if this title is open.
+pub fn next_after(entry: &crate::history::Entry) -> Option<crate::history::Entry> {
+    DETAIL.with(|d| {
+        let d = d.borrow();
+        if d.meta.id != entry.meta_id {
+            return None;
+        }
+        next_in(&d.detail.as_ref()?.episodes, &entry.video_id, entry)
+    })
+}
+
+/// Updates the episodes' progress bars and watched marks in place.
+pub fn refresh_progress() {
+    DETAIL.with(|d| {
+        let d = d.borrow();
+        for (i, ep) in d.season_episodes.iter().enumerate() {
+            if let Some(mut item) = slint::Model::row_data(&*d.episodes_model, i) {
+                let (progress, watched) = crate::history::progress(&ep.id);
+                if item.progress != progress || item.watched != watched {
+                    item.progress = progress;
+                    item.watched = watched;
+                    slint::Model::set_row_data(&*d.episodes_model, i, item);
+                }
+            }
         }
     });
 }
@@ -108,6 +195,15 @@ fn meta_line(m: &Meta) -> String {
 }
 
 pub fn open(meta: Meta, poster: Option<slint::Image>) {
+    open_with(meta, poster, None);
+}
+
+/// Opens a title; for a series with `video`, that episode gets selected.
+pub fn open_at(meta: Meta, video: Option<String>) {
+    open_with(meta, None, video);
+}
+
+fn open_with(meta: Meta, poster: Option<slint::Image>, video: Option<String>) {
     cancel_search();
     let generation = DETAIL.with(|d| {
         let mut d = d.borrow_mut();
@@ -124,6 +220,7 @@ pub fn open(meta: Meta, poster: Option<slint::Image>) {
         d.episodes_model.set_vec(vec![]);
         d.seasons.clear();
         d.last_target = None;
+        d.pending_video = video;
         d.generation
     });
     let is_series = meta.kind == "series";
@@ -140,8 +237,10 @@ pub fn open(meta: Meta, poster: Option<slint::Image>) {
         ui.set_streams_busy(false);
         ui.set_streams_none(false);
         ui.set_url_input("".into());
+        ui.set_episode_reveal(-1);
         ui.set_page(1);
     });
+    update_counts();
     request_images(&meta, poster.is_none(), generation);
 
     let addons = store::snapshot().addons;
@@ -208,7 +307,24 @@ fn on_detail(generation: u64, result: Result<Detail, String>) {
                     ui.set_seasons(ModelRc::from(Rc::new(VecModel::from(items))));
                     ui.set_streams_status("Vyber epizódu.".into());
                 });
-                select_season(seasons.first().copied().unwrap_or(1));
+                // Continue watching: open on the episode the user is on.
+                let pending = DETAIL.with(|d| {
+                    let mut d = d.borrow_mut();
+                    let video = d.pending_video.take()?;
+                    let ep = d.detail.as_ref()?.episodes.iter().find(|e| e.id == video)?.clone();
+                    Some(ep)
+                });
+                match pending {
+                    Some(ep) => {
+                        select_season(ep.season);
+                        let idx = DETAIL.with(|d| d.borrow().season_episodes.iter().position(|e| e.id == ep.id));
+                        if let Some(i) = idx {
+                            select_episode(i);
+                            with_ui(|ui| ui.set_episode_reveal(i as i32));
+                        }
+                    }
+                    None => select_season(seasons.first().copied().unwrap_or(1)),
+                }
             } else {
                 with_ui(|ui| ui.set_detail_is_series(false));
                 let target = DETAIL.with(|d| {
@@ -245,6 +361,22 @@ fn on_detail(generation: u64, result: Result<Detail, String>) {
 }
 
 fn select_season(season: u32) {
+    // A new season has no episode picked: drop the last episode's sources.
+    cancel_search();
+    DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        d.streams.clear();
+        d.buckets.clear();
+        d.filter = 0;
+        d.streams_model.set_vec(vec![]);
+        d.last_target = None;
+    });
+    update_counts();
+    with_ui(|ui| {
+        ui.set_streams_status("Vyber epizódu.".into());
+        ui.set_streams_busy(false);
+        ui.set_streams_none(false);
+    });
     let items = DETAIL.with(|d| {
         let mut d = d.borrow_mut();
         let eps: Vec<Episode> = d
@@ -300,7 +432,9 @@ fn episode_items(d: &DetailState) -> Vec<EpisodeItem> {
     d.season_episodes
         .iter()
         .enumerate()
-        .map(|(i, e)| EpisodeItem {
+        .map(|(i, e)| {
+            let (progress, watched) = crate::history::progress(&e.id);
+            EpisodeItem {
             idx: i as i32,
             number: e.episode.to_string().into(),
             title: if e.title.is_empty() { format!("Epizóda {}", e.episode).into() } else { e.title.as_str().into() },
@@ -308,6 +442,9 @@ fn episode_items(d: &DetailState) -> Vec<EpisodeItem> {
             released: e.released.as_str().into(),
             selected: d.selected == Some(i),
             thumb: slint::Image::default(),
+            progress,
+            watched,
+        }
         })
         .collect()
 }
