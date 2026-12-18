@@ -118,13 +118,15 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   posúvajú v radoch a záložkách sérií, Enter/medzerník aktivuje, PageUp/PageDown posúva stránku.
 - **Farby:** svetlá aj tmavá paleta sa počítajú z jednej farby (seed) Material farebným
   systémom (HCT tónové palety, spec M3 Expressive, crate `material-colors`). V Nastaveniach
-  → Vzhľad sa volí téma (tmavá, svetlá, podľa systému), farba (predvoľby, vlastná `#RRGGBB`
-  alebo farba zvýraznenia Windows) a štýl (tónový, živý, expresívny). „Podľa systému“ číta
-  tému aplikácií Windows a zmenu témy či farby vo Windows prevezme do 2 s bez reštartu.
-- **Jazyk:** slovenčina a angličtina, prepína sa v Nastaveniach okamžite. Predvolene podľa
-  jazyka Windows (slovenčina/čeština → slovenčina, inak angličtina). Slovenčina je zdrojový
-  jazyk; preklad je v `translations/en/LC_MESSAGES/absolute-cinema.po` a používa ho UI
-  (`@tr`, preklady vložené do aplikácie) aj Rust (`src/i18n.rs`).
+  → Vzhľad sa volí téma (tmavá, svetlá, podľa systému) skupinou tlačidiel M3 Expressive
+  (výber sa zmení na pilulku, fajka narastie, stlačené tlačidlo sa rozšíri) a farba
+  (predvoľby, vlastná `#RRGGBB` alebo farba zvýraznenia Windows). „Podľa systému“ číta tému
+  aplikácií Windows a zmenu témy či farby vo Windows prevezme do 2 s bez reštartu.
+- **Jazyk:** rozbaľovacie menu s možnosťami Predvolený (podľa systému), English a
+  Slovenčina; zmena platí okamžite. Predvolený jazyk sa riadi jazykom Windows
+  (slovenčina/čeština → slovenčina, inak angličtina). Slovenčina je zdrojový jazyk; preklad
+  je v `translations/en/LC_MESSAGES/absolute-cinema.po` a používa ho UI (`@tr`, preklady
+  vložené do aplikácie) aj Rust (`src/i18n.rs`).
 - **Písmo a ikony:** Google Sans Flex (variabilné, SIL OFL 1.1, `ui/fonts/`) je vložené
   do aplikácie. Ikony sú Material Symbols Rounded (Apache-2.0, `ui/icons-src/`), z ktorých
   `tools/gen_icons.py` generuje `ui/icons.slint`; vybrané položky navigácie majú vyplnenú
@@ -152,7 +154,7 @@ seriáli sa do „Pokračovať“ dostane ďalšia epizóda.
 | `ACINEMA_LIBMPV` | Cesta k `libmpv-2.dll` (inak sa hľadá vedľa `AbsoluteCinema.exe`) |
 | `ACINEMA_HUD` | Zapne výkonový HUD hneď po štarte |
 | `ACINEMA_SMOKE` | Automatický test: posúva domovskú obrazovku, otvorí titul, prehrá ukážku, pretáča, loguje výkon a záseky, skončí |
-| `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `continue` otvorí prvú položku „Pokračovať“, `menu` jej menu, `import-nuvio` spustí import; `play:<url>` rovno prehrá adresu (pre vývoj) |
+| `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `continue` otvorí prvú položku „Pokračovať“, `menu` jej menu, `lang-menu` menu jazyka, `import-nuvio` spustí import; `play:<url>` rovno prehrá adresu (pre vývoj) |
 | `ACINEMA_THEME` | `light` alebo `dark`: vynúti tému bez uloženia (pre vývoj) |
 | `ACINEMA_SIZE` | `ŠxV`, napr. `1600x880`: logická veľkosť okna (pre vývoj) |
 | `ACINEMA_LANG` | `sk` alebo `en`: jazyk pre tento beh bez uloženia (pre vývoj) |

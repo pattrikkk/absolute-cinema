@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Colors: the light and dark schemes come from one seed color through the
-//! Material color system (HCT tonal palettes, M3 Expressive color spec), and
+//! Material color system (HCT tonal palettes, tonal-spot variant of the M3
+//! Expressive color spec), and
 //! "follow the system" reads the Windows app theme. Both are checked again
 //! every few seconds, so changing the Windows theme or accent color applies
 //! without a restart.
@@ -18,18 +19,10 @@ use std::cell::Cell;
 pub const DEFAULT_SEED: u32 = 0x8b6cff;
 
 thread_local! {
-    /// Seed, style and system theme the schemes were last built for.
-    static APPLIED: Cell<Option<(u32, i32, bool)>> = const { Cell::new(None) };
+    /// Seed and system theme the schemes were last built for.
+    static APPLIED: Cell<Option<(u32, bool)>> = const { Cell::new(None) };
     /// ACINEMA_THEME: a theme mode for this run only, never saved.
     static OVERRIDE: Cell<Option<i32>> = const { Cell::new(None) };
-}
-
-fn variant(style: i32) -> Variant {
-    match style {
-        1 => Variant::Vibrant,
-        2 => Variant::Expressive,
-        _ => Variant::TonalSpot,
-    }
 }
 
 fn c(rgb: Rgb) -> Color {
@@ -71,11 +64,11 @@ fn to_scheme(s: &material_colors::scheme::Scheme) -> Scheme {
     }
 }
 
-/// Light and dark schemes for a seed (0xRRGGBB) and style.
-pub fn schemes(seed: u32, style: i32) -> (Scheme, Scheme) {
+/// Light and dark schemes for a seed (0xRRGGBB).
+pub fn schemes(seed: u32) -> (Scheme, Scheme) {
     let rgb = Rgb::new((seed >> 16) as u8, (seed >> 8) as u8, seed as u8);
     let theme = ThemeBuilder::with_source(rgb)
-        .variant(variant(style))
+        .variant(Variant::TonalSpot)
         .spec_version(SpecVersion::Spec2025)
         .build();
     (to_scheme(&theme.schemes.light), to_scheme(&theme.schemes.dark))
@@ -105,25 +98,24 @@ fn current_seed() -> u32 {
     parse_hex(&s.seed).unwrap_or(DEFAULT_SEED)
 }
 
-/// Applies the saved theme mode, seed and style; cheap when nothing changed.
+/// Applies the saved theme mode and seed; cheap when nothing changed.
 pub fn apply(ui: &AppWindow) {
-    let (mode, style, seed_windows, seed_text) = {
+    let (mode, seed_windows, seed_text) = {
         let s = store::get();
-        (s.theme_mode.clamp(0, 2), s.style.clamp(0, 2), s.seed_windows, s.seed.clone())
+        (s.theme_mode.clamp(0, 2), s.seed_windows, s.seed.clone())
     };
     let mode = OVERRIDE.with(|o| o.get()).unwrap_or(mode);
     let system_dark = system_dark().unwrap_or(true);
     let seed = current_seed();
-    if APPLIED.with(|a| a.get()) != Some((seed, style, system_dark)) {
-        APPLIED.with(|a| a.set(Some((seed, style, system_dark))));
-        let (light, dark) = schemes(seed, style);
+    if APPLIED.with(|a| a.get()) != Some((seed, system_dark)) {
+        APPLIED.with(|a| a.set(Some((seed, system_dark))));
+        let (light, dark) = schemes(seed);
         let theme = ui.global::<Theme>();
         theme.set_light_scheme(light);
         theme.set_dark_scheme(dark);
     }
     ui.set_system_dark(system_dark);
     ui.set_theme_mode(mode);
-    ui.set_scheme_style(style);
     ui.set_seed_windows(seed_windows);
     ui.set_seed_color(Color::from_argb_encoded(0xff00_0000 | seed));
     ui.set_seed_text(if seed_windows { "".into() } else { seed_text.into() });
@@ -139,10 +131,6 @@ pub fn install(ui: &AppWindow) {
     ui.on_set_theme_mode(|mode| {
         OVERRIDE.with(|o| o.set(None));
         store::update(|s| s.theme_mode = mode);
-        with_ui(apply);
-    });
-    ui.on_set_scheme_style(|style| {
-        store::update(|s| s.style = style);
         with_ui(apply);
     });
     ui.on_set_seed(|color| {
@@ -249,10 +237,10 @@ mod tests {
             (x.max(y) + 0.05) / (x.min(y) + 0.05)
         }
         for seed in [DEFAULT_SEED, 0xef4444, 0x22c55e, 0xeab308] {
-            for style in 0..3 {
-                let (light, dark) = schemes(seed, style);
+            {
+                let (light, dark) = schemes(seed);
                 for s in [light, dark] {
-                    assert!(contrast(s.primary, s.on_primary) >= 4.5, "{seed:06x}/{style}");
+                    assert!(contrast(s.primary, s.on_primary) >= 4.5, "{seed:06x}");
                     assert!(contrast(s.primary_container, s.on_primary_container) >= 4.5);
                     assert!(contrast(s.surface, s.on_surface) >= 4.5);
                     assert!(contrast(s.secondary_container, s.on_secondary_container) >= 4.5);

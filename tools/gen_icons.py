@@ -28,6 +28,8 @@ ICONS = {
     "reset": ("restart_alt", False),
     "more": ("more_vert", False), "info": ("info", False), "mail": ("mail", False),
     "palette": ("palette", False), "windows": ("desktop_windows", False),
+    "arrow-down": ("keyboard_arrow_down", False), "arrow-up": ("keyboard_arrow_up", False),
+    "language": ("language", False),
 }
 
 out = [

@@ -16,8 +16,6 @@ pub struct Settings {
     pub tmdb_api_key: String,
     /// 0 = dark, 1 = light, 2 = follow the system.
     pub theme_mode: i32,
-    /// Color style: 0 = tonal, 1 = vibrant, 2 = expressive.
-    pub style: i32,
     /// Seed color "#RRGGBB" (empty = the brand color).
     pub seed: String,
     /// Take the seed from the Windows accent color.

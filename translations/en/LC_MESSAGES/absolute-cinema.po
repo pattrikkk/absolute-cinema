@@ -127,18 +127,6 @@ msgstr "Windows accent color"
 msgid "Vlastná farba (#RRGGBB)"
 msgstr "Custom color (#RRGGBB)"
 
-msgid "Štýl farieb"
-msgstr "Color style"
-
-msgid "Tónový"
-msgstr "Tonal"
-
-msgid "Živý"
-msgstr "Vibrant"
-
-msgid "Expresívny"
-msgstr "Expressive"
-
 msgid "Jazyk"
 msgstr "Language"
 
@@ -669,3 +657,6 @@ msgstr "Could not download the plugins: {}"
 
 msgid "Prehrávanie zlyhalo: {}"
 msgstr "Playback failed: {}"
+
+msgid "Predvolený (podľa systému)"
+msgstr "Default (system)"

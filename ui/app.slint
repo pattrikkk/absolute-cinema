@@ -12,7 +12,7 @@ import { TrackMenu, TrackItem } from "player_menu.slint";
 export { TrackItem }
 import {
     FocusRing, Icon, CircularProgress, LinearProgress, LoadingIndicator, Button, IconButton, Switch,
-    SegmentedButton, ButtonGroup, Swatch, TextField, SearchBar, RailItem, Divider, Snackbar, Ripple, ExpressiveSlider, RippleDebug
+    SegmentedButton, ButtonGroup, Swatch, MenuButton, MenuItem, TextField, SearchBar, RailItem, Divider, Snackbar, Ripple, ExpressiveSlider, RippleDebug
 } from "components.slint";
 
 export { Motion, RippleDebug, Theme, Scheme }
@@ -1492,14 +1492,18 @@ export component AppWindow inherits Window {
     // theme, read by Rust). Colors come from a seed color; see theme.rs.
     in-out property <int> theme-mode: 0;
     in-out property <bool> system-dark: true;
-    in-out property <int> scheme-style;
     in property <color> seed-color: #8b6cff;
     in property <bool> seed-windows;
     in property <bool> has-windows-accent;
     in property <string> seed-text;
     in property <string> seed-error;
     in-out property <string> language;
-    callback set-scheme-style(int);
+    // The saved choice: "" (default: the system's language), "en" or "sk".
+    in-out property <string> language-setting;
+    in-out property <bool> lang-menu-open;
+    property <length> lang-menu-x;
+    property <length> lang-menu-y;
+    property <length> lang-menu-w;
     callback set-seed(color);
     callback set-seed-windows();
     callback set-seed-hex(string);
@@ -1724,6 +1728,14 @@ export component AppWindow inherits Window {
     public function set-quick-text(t: string) {
         quick-input.text = t;
     }
+    function pick-language(value: string) {
+        root.lang-menu-open = false;
+        root.set-language(value);
+    }
+    // Test aid: opens the language menu.
+    public function open-language-menu() {
+        lang-btn.clicked();
+    }
     // Test aid: shows the end of Settings.
     public function scroll-settings-to-end() {
         sv.content-y = -10000px;
@@ -1742,6 +1754,10 @@ export component AppWindow inherits Window {
         key-pressed(event) => {
             if Home.menu-open && event.text == Key.Escape {
                 Home.menu-open = false;
+                return accept;
+            }
+            if root.lang-menu-open && event.text == Key.Escape {
+                root.lang-menu-open = false;
                 return accept;
             }
             if event.text == Key.F3 {
@@ -2255,25 +2271,24 @@ export component AppWindow inherits Window {
                             accepted(text) => { root.set-seed-hex(text); }
                         }
                     }
-                    SettingLabel { text: @tr("Štýl farieb"); }
-                    HorizontalLayout {
-                        alignment: start;
-                        ButtonGroup {
-                            label: @tr("Štýl farieb");
-                            options: [@tr("Tónový"), @tr("Živý"), @tr("Expresívny")];
-                            selected: root.scheme-style;
-                            select(i) => { root.set-scheme-style(i); }
-                        }
-                    }
                     SettingLabel { text: @tr("Jazyk"); }
                     HorizontalLayout {
                         alignment: start;
-                        ButtonGroup {
+                        lang-btn := MenuButton {
+                            width: 280px;
                             label: @tr("Jazyk");
+                            icon: Icons.language;
                             // Each language in its own name.
-                            options: ["Slovenčina", "English"];
-                            selected: root.language == "en" ? 1 : 0;
-                            select(i) => { root.set-language(i == 1 ? "en" : "sk"); }
+                            text: root.language-setting == "en" ? "English"
+                                : root.language-setting == "sk" ? "Slovenčina"
+                                : @tr("Predvolený (podľa systému)");
+                            open: root.lang-menu-open;
+                            clicked => {
+                                root.lang-menu-x = self.absolute-position.x;
+                                root.lang-menu-y = self.absolute-position.y + self.height + 4px;
+                                root.lang-menu-w = self.width;
+                                root.lang-menu-open = !root.lang-menu-open;
+                            }
                         }
                     }
 
@@ -3001,6 +3016,55 @@ export component AppWindow inherits Window {
                             clicked => { root.quick-submit(quick-input.text); }
                         }
                     }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- Language menu
+        // Expressive menu under the language button: grows down from it with
+        // a spring; the saved choice sits on a tertiary container.
+        if root.lang-menu-open : TouchArea {
+            clicked => { root.lang-menu-open = false; }
+            scroll-event(e) => {
+                root.lang-menu-open = false;
+                reject
+            }
+        }
+        lang-menu := Rectangle {
+            property <float> k: root.lang-menu-open ? 1 : 0;
+            animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+            x: root.lang-menu-x;
+            // Drops in from the button with a spring and fades in.
+            y: root.lang-menu-y - 12px * (1 - self.k);
+            width: root.lang-menu-w;
+            height: lang-col.preferred-height;
+            opacity: min(1, self.k * 1.5);
+            visible: self.k > 0.01;
+            border-radius: Shape.large;
+            background: Theme.surface-container-high;
+            drop-shadow-blur: 10px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: #00000050;
+            accessible-role: AccessibleRole.list;
+            accessible-label: @tr("Jazyk");
+            lang-col := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                MenuItem {
+                    text: @tr("Predvolený (podľa systému)");
+                    icon: Icons.windows;
+                    selected: root.language-setting == "";
+                    clicked => { root.pick-language(""); }
+                }
+                MenuItem {
+                    text: "English";
+                    selected: root.language-setting == "en";
+                    clicked => { root.pick-language("en"); }
+                }
+                MenuItem {
+                    text: "Slovenčina";
+                    selected: root.language-setting == "sk";
+                    clicked => { root.pick-language("sk"); }
                 }
             }
         }

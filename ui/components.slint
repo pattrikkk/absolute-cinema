@@ -1312,8 +1312,9 @@ export component Snackbar inherits Rectangle {
 }
 
 // One button of a connected button group (M3 Expressive): outer corners
-// round, inner corners small, 2px apart. The selected one becomes a full pill
-// with a check; a pressed one rounds out its inner corners.
+// round, inner corners small, 2px apart. Selecting one morphs it into a full
+// pill while the check mark grows in and pushes the label aside; a pressed
+// button widens a little and squares its corners (spring motion throughout).
 component GroupButton inherits Rectangle {
     in property <string> text;
     in property <bool> first;
@@ -1321,20 +1322,25 @@ component GroupButton inherits Rectangle {
     in property <bool> selected;
     callback clicked;
     property <length> outer: self.height / 2;
-    property <length> inner: root.selected || ta.pressed ? self.height / 2 : Shape.small;
+    property <length> inner: ta.pressed ? Shape.medium : root.selected ? self.height / 2 : Shape.small;
+    // Check mark: 0 = hidden, 1 = shown; drives its width, scale and fade.
+    property <float> check: root.selected ? 1 : 0;
+    animate check { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+    property <length> grow: ta.pressed ? 10px : 0px;
+    animate grow { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
     height: 40px;
-    min-width: row.preferred-width;
-    horizontal-stretch: 1;
+    min-width: row.preferred-width + root.grow;
+    preferred-width: row.preferred-width + root.grow;
     border-top-left-radius: root.first ? root.outer : root.inner;
     border-bottom-left-radius: root.first ? root.outer : root.inner;
     border-top-right-radius: root.last ? root.outer : root.inner;
     border-bottom-right-radius: root.last ? root.outer : root.inner;
     animate border-top-left-radius, border-bottom-left-radius, border-top-right-radius, border-bottom-right-radius {
-        duration: Motion.spatial-fast;
-        easing: Easing.spatial-fast;
+        duration: Motion.spatial-default;
+        easing: Easing.spatial-default;
     }
     background: root.selected ? Theme.primary : Theme.secondary-container;
-    animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+    animate background { duration: Motion.effects-default; easing: Easing.effects-default; }
     property <color> content: root.selected ? Theme.on-primary : Theme.on-secondary-container;
     accessible-role: AccessibleRole.radio-button;
     accessible-label: root.text;
@@ -1348,6 +1354,7 @@ component GroupButton inherits Rectangle {
         border-top-right-radius: parent.border-top-right-radius;
         border-bottom-right-radius: parent.border-bottom-right-radius;
         background: root.content.with-alpha(ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+        animate background { duration: Motion.short2; }
     }
     Ripple {
         // The largest corner keeps it inside the button.
@@ -1361,13 +1368,17 @@ component GroupButton inherits Rectangle {
         alignment: center;
         padding-left: 16px;
         padding-right: 16px;
-        spacing: 8px;
-        if root.selected : VerticalLayout {
-            alignment: center;
+        spacing: 8px * root.check;
+        Rectangle {
+            width: 18px * root.check;
+            // Grows from the center as it fades in.
             Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
                 icon: Icons.check;
-                size: 18px;
+                size: 18px * (0.4 + 0.6 * root.check);
                 color: root.content;
+                opacity: root.check;
             }
         }
         Text {
@@ -1386,6 +1397,7 @@ component GroupButton inherits Rectangle {
         clicked => { root.clicked(); }
     }
     fs := FocusScope {
+        focus-on-click: false;
         key-pressed(event) => {
             if event.text == Key.Return || event.text == " " {
                 root.clicked();
@@ -1461,6 +1473,7 @@ export component Swatch inherits Rectangle {
         clicked => { root.clicked(); }
     }
     fs := FocusScope {
+        focus-on-click: false;
         key-pressed(event) => {
             if event.text == Key.Return || event.text == " " {
                 root.clicked();
@@ -1468,5 +1481,154 @@ export component Swatch inherits Rectangle {
             }
             reject
         }
+    }
+}
+
+// Button that opens a menu (M3 Expressive): a tonal container with the
+// current choice and a chevron; while the menu is open it morphs into a full
+// pill and the chevron flips.
+export component MenuButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> open;
+    callback clicked;
+    height: 48px;
+    min-width: row.preferred-width;
+    property <float> k: root.open ? 1 : 0;
+    animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+    border-radius: ta.pressed ? Shape.small : Shape.medium + (self.height / 2 - Shape.medium) * root.k;
+    animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+    background: root.open ? Theme.primary-container : Theme.secondary-container;
+    animate background { duration: Motion.effects-default; easing: Easing.effects-default; }
+    property <color> content: root.open ? Theme.on-primary-container : Theme.on-secondary-container;
+    accessible-role: AccessibleRole.combobox;
+    accessible-label: root.label;
+    accessible-value: root.text;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: root.content.with-alpha(ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+        animate background { duration: Motion.short2; }
+    }
+    Ripple {
+        border-radius: parent.border-radius;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+        tint: root.content;
+    }
+    row := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 12px;
+        if root.icon != "" : Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            size: 20px;
+            color: root.content;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: root.content;
+            font-size: Type.label-large;
+            font-weight: Type.medium;
+            vertical-alignment: center;
+        }
+        // The chevron flips: the down arrow slides up and fades out while the
+        // up arrow slides in.
+        Rectangle {
+            width: 24px;
+            clip: true;
+            Icon {
+                y: (parent.height - self.height) / 2 - 8px * root.k;
+                icon: Icons.arrow-down;
+                size: 24px;
+                color: root.content;
+                opacity: 1 - root.k;
+            }
+            Icon {
+                y: (parent.height - self.height) / 2 + 8px * (1 - root.k);
+                icon: Icons.arrow-up;
+                size: 24px;
+                color: root.content;
+                opacity: root.k;
+            }
+        }
+    }
+    if fs.has-focus : FocusRing {
+        radius: root.border-radius;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// One item of a menu: icon or check, text; the selected item sits on a
+// rounded tertiary container (M3 Expressive menu).
+export component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> selected;
+    callback clicked;
+    height: 48px;
+    border-radius: ta.pressed ? Shape.large : Shape.medium;
+    animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+    background: root.selected ? Theme.tertiary-container : transparent;
+    property <color> content: root.selected ? Theme.on-tertiary-container : Theme.on-surface;
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: root.content.with-alpha(ta.has-hover ? State.hover : 0);
+    }
+    Ripple {
+        border-radius: parent.border-radius;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+        tint: root.content;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Rectangle {
+            width: 24px;
+            if root.selected || root.icon != "" : Icon {
+                y: (parent.height - self.height) / 2;
+                icon: root.selected ? Icons.check : root.icon;
+                size: 24px;
+                color: root.selected ? root.content : Theme.on-surface-variant;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.content;
+            font-size: Type.body-large;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }

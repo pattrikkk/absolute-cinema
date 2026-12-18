@@ -220,6 +220,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lang = std::env::var("ACINEMA_LANG").unwrap_or_else(|_| i18n::initial_language());
     i18n::set_language(&lang);
     ui.set_language(lang.into());
+    ui.set_language_setting(store::get().language.clone().into());
     // Test aid: ACINEMA_SIZE=WxH sets the window's logical size.
     if let Some((w, h)) = std::env::var("ACINEMA_SIZE").ok().and_then(|v| {
         let (w, h) = v.split_once('x')?;
@@ -227,10 +228,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }) {
         ui.window().set_size(slint::LogicalSize::new(w, h));
     }
-    ui.on_set_language(|lang| {
-        store::update(|s| s.language = lang.to_string());
+    // "" = the system's language, else "en" or "sk".
+    ui.on_set_language(|choice| {
+        store::update(|s| s.language = choice.to_string());
+        let lang = i18n::initial_language();
         i18n::set_language(&lang);
-        with_ui(|ui| ui.set_language(lang.clone()));
+        with_ui(|ui| {
+            ui.set_language(lang.into());
+            ui.set_language_setting(choice.clone());
+        });
         // Rebuild the texts made in Rust (row titles, statuses).
         if with_page() == 0 {
             home::show(&home::current_tab(), &home::current_search());
@@ -312,6 +318,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.invoke_scroll_settings_to_end();
             }),
             "settings" => with_ui(|ui| ui.invoke_open_settings()),
+            "lang-menu" => with_ui(|ui| {
+                ui.invoke_open_settings();
+                ui.invoke_open_language_menu();
+            }),
             "scrolled" => with_ui(|ui| ui.invoke_scroll_by(700.0)),
             "search" => with_ui(|ui| ui.invoke_select_tab("search".into())),
             "series" => {
