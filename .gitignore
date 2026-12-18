@@ -1,0 +1,3 @@
+/target
+# Machine-specific build settings (libmpv path, target dir); see .cargo/config.example.toml
+/.cargo/config.toml

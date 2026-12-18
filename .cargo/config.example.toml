@@ -1,0 +1,11 @@
+# Copy to .cargo/config.toml and adjust for your machine (that file is git-ignored).
+
+# Where libmpv-2.dll lives during development. In a packaged build the DLL
+# ships next to kino.exe and this is not needed.
+[env]
+KINO_LIBMPV = "C:\\path\\to\\libmpv-2.dll"
+
+# Only needed if the project sits in a very deep folder: MSVC's link.exe
+# fails on output paths longer than 260 characters.
+# [build]
+# target-dir = "C:/kino-target"

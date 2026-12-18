@@ -1,0 +1,32 @@
+[package]
+name = "kino"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Rýchly desktopový mediálny prehrávač: Rust + Slint + libmpv"
+publish = false
+
+[dependencies]
+glow = "0.18.0"
+image = { version = "0.25.10", default-features = false, features = ["webp", "jpeg", "png"] }
+libloading = "0.9.1"
+serde_json = "1"
+slint = "1.19.1"
+ureq = "3.6"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = false
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation", "Win32_Media", "Win32_Graphics_Dwm"] }
+

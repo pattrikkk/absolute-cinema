@@ -1,0 +1,713 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { LineEdit, ListView } from "std-widgets.slint";
+
+export struct Poster {
+    idx: int,
+    title: string,
+    sub: string,
+    image: image,
+    loaded: bool,
+}
+
+export struct PosterRow {
+    items: [Poster],
+}
+
+export global Fmt {
+    pure callback time(float) -> string;
+}
+
+global Theme {
+    out property <color> bg: #0c0d12;
+    out property <color> surface: #161821;
+    out property <color> surface-hi: #232635;
+    out property <color> text: #f2f3f7;
+    out property <color> muted: #979db0;
+    out property <color> accent: #8b6cff;
+    out property <color> accent-hi: #a18aff;
+    out property <length> radius: 10px;
+}
+
+global Icons {
+    out property <string> play: "M8 5 L19 12 L8 19 Z";
+    out property <string> pause: "M6 5 L10 5 L10 19 L6 19 Z M14 5 L18 5 L18 19 L14 19 Z";
+    out property <string> back: "M15 5 L8 12 L15 19";
+    out property <string> fullscreen: "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15";
+    out property <string> windowed: "M9 4 L9 9 L4 9 M20 9 L15 9 L15 4 M15 20 L15 15 L20 15 M4 15 L9 15 L9 20";
+    out property <string> volume: "M3 9 L7 9 L12 5 L12 19 L7 15 L3 15 Z";
+}
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 34px;
+    width: label.preferred-width + 30px;
+    border-radius: 17px;
+    background: active ? Theme.accent : (ta.has-hover ? Theme.surface-hi : Theme.surface);
+    animate background { duration: 120ms; }
+    label := Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: root.active ? 600 : 400;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked;
+    height: 44px;
+    width: max(120px, label.preferred-width + 40px);
+    border-radius: 22px;
+    background: primary
+        ? (ta.has-hover ? Theme.accent-hi : Theme.accent)
+        : (ta.has-hover ? #2c3042 : Theme.surface-hi);
+    animate background { duration: 120ms; }
+    label := Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 600;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> stroke-icon;
+    in property <length> size: 44px;
+    out property <bool> hovered: ta.has-hover;
+    callback clicked;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: ta.pressed ? #ffffff33 : (ta.has-hover ? #ffffff1f : transparent);
+    if root.label == "" : Path {
+        width: root.size * 0.5;
+        height: root.size * 0.5;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        fill: root.stroke-icon ? transparent : Theme.text;
+        stroke: root.stroke-icon ? Theme.text : transparent;
+        stroke-width: root.stroke-icon ? 2.2px : 0px;
+    }
+    if root.label != "" : Text {
+        text: root.label;
+        color: Theme.text;
+        font-size: 13px;
+        font-weight: 700;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PosterCard inherits Rectangle {
+    in property <Poster> data;
+    in property <length> card-width;
+    callback clicked(int);
+    width: card-width;
+    height: card-width * 1.5 + 50px;
+
+    frame := Rectangle {
+        y: 0;
+        width: parent.width;
+        height: root.card-width * 1.5;
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        clip: true;
+        if !root.data.loaded : Text {
+            width: parent.width - 24px;
+            text: root.data.title;
+            color: Theme.muted;
+            font-size: 13px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.data.image;
+            image-fit: cover;
+            opacity: root.data.loaded ? 1 : 0;
+            animate opacity { duration: 160ms; }
+        }
+        Rectangle {
+            border-radius: Theme.radius;
+            border-width: ta.has-hover ? 2px : 0px;
+            border-color: Theme.accent;
+            background: ta.has-hover ? #ffffff12 : transparent;
+        }
+    }
+    Text {
+        x: 2px;
+        y: frame.height + 8px;
+        width: parent.width - 4px;
+        text: root.data.title;
+        color: Theme.text;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Text {
+        x: 2px;
+        y: frame.height + 28px;
+        width: parent.width - 4px;
+        text: root.data.sub;
+        color: Theme.muted;
+        font-size: 12px;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.data.idx); }
+    }
+}
+
+component SeekBar inherits Rectangle {
+    in property <float> position;
+    in property <float> duration;
+    out property <bool> hovered: ta.has-hover || ta.pressed;
+    callback seek(float);
+    height: 26px;
+    property <float> hover-frac: clamp(ta.mouse-x / self.width, 0, 1);
+    property <float> frac: ta.pressed ? hover-frac : (duration > 0 ? clamp(position / duration, 0, 1) : 0);
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: root.hovered ? 6px : 4px;
+        border-radius: 3px;
+        background: #ffffff38;
+        animate height { duration: 100ms; }
+        Rectangle {
+            x: 0;
+            width: parent.width * root.frac;
+            height: parent.height;
+            border-radius: 3px;
+            background: Theme.accent;
+        }
+    }
+    if root.hovered : Rectangle {
+        x: root.width * root.frac - 7px;
+        y: (root.height - 14px) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #ffffff;
+    }
+    if ta.has-hover && root.duration > 0 : Rectangle {
+        property <length> w: tip.preferred-width + 14px;
+        x: clamp(ta.mouse-x - self.w / 2, 0, root.width - self.w);
+        y: -30px;
+        width: self.w;
+        height: 24px;
+        border-radius: 5px;
+        background: #000000c0;
+        tip := Text {
+            text: Fmt.time(root.hover-frac * root.duration);
+            color: Theme.text;
+            font-size: 12px;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left && root.duration > 0 {
+                root.seek(root.hover-frac * root.duration);
+            }
+        }
+    }
+}
+
+component VolumeBar inherits Rectangle {
+    in property <float> volume;
+    out property <bool> hovered: ta.has-hover || ta.pressed;
+    callback set-volume(float);
+    width: 110px;
+    height: 26px;
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        width: parent.width;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff38;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.volume / 100, 0, 1);
+            height: parent.height;
+            border-radius: 2px;
+            background: Theme.text;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down {
+                root.set-volume(clamp(self.mouse-x / self.width, 0, 1) * 100);
+            }
+        }
+        moved => {
+            root.set-volume(clamp(self.mouse-x / self.width, 0, 1) * 100);
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Kino";
+    preferred-width: 1360px;
+    preferred-height: 860px;
+    min-width: 820px;
+    min-height: 540px;
+    background: root.page == 2 ? #000000 : Theme.bg;
+    forward-focus: keys;
+
+    // 0 = browse, 1 = details, 2 = player
+    in-out property <int> page: 0;
+
+    // Browse
+    in property <[PosterRow]> rows;
+    in property <string> kind: "movie";
+    in property <string> status;
+    in-out property <string> search-text;
+    property <length> side-pad: 32px;
+    property <length> gap: 18px;
+    property <length> min-card: 158px;
+    property <length> avail: lv.visible-width - 2 * side-pad;
+    out property <int> cols: max(1, floor((avail + gap) / (min-card + gap)));
+    out property <length> card-width: max(60px, (avail - (cols - 1) * gap) / cols);
+    property <length> row-height: max(40px, card-width * 1.5 + 50px + gap);
+    out property <int> first-row: max(0, floor(-lv.content-y / row-height));
+    out property <int> last-row: floor((-lv.content-y + lv.visible-height) / row-height);
+
+    // Details
+    in property <string> detail-title;
+    in property <string> detail-meta;
+    in property <string> detail-desc;
+    in property <image> detail-poster;
+    in property <image> detail-backdrop;
+
+    // Player
+    in property <string> player-title;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> time-text;
+    in property <bool> paused;
+    in property <bool> buffering;
+    in property <bool> loading;
+    in property <string> error;
+    in property <float> volume: 100;
+    in property <bool> fullscreen;
+    in-out property <bool> controls-visible: true;
+    out property <bool> controls-hovered: seek.hovered || vol.hovered || b-back.hovered || b-play.hovered
+        || b-rew.hovered || b-fwd.hovered || b-fs.hovered;
+
+    // Diagnostics (F3)
+    in-out property <bool> perf-visible;
+    in property <string> perf-text;
+
+    callback columns-changed(int);
+    callback visible-rows(int, int);
+    callback select-kind(string);
+    callback search(string);
+    callback open-item(int);
+    callback go-back();
+    callback play-demo();
+    callback play-url(string);
+    callback toggle-pause();
+    callback seek-to(float);
+    callback seek-relative(float);
+    callback set-volume(float);
+    callback volume-step(float);
+    callback toggle-fullscreen();
+    callback escape-pressed();
+    callback player-back();
+    callback activity();
+
+    public function scroll-by(dy: length) {
+        lv.content-y = max(lv.content-y - dy, min(0px, lv.visible-height - lv.content-height));
+    }
+
+    public function scroll-top() {
+        lv.content-y = 0;
+    }
+
+    changed cols => { root.columns-changed(self.cols); }
+    changed first-row => { root.visible-rows(self.first-row, self.last-row); }
+    changed last-row => { root.visible-rows(self.first-row, self.last-row); }
+    changed page => {
+        if self.page == 2 {
+            keys.focus();
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.F3 {
+                root.perf-visible = !root.perf-visible;
+                return accept;
+            }
+            if root.page == 2 {
+                root.activity();
+                if event.text == Key.Space || event.text == "k" {
+                    root.toggle-pause();
+                    return accept;
+                }
+                if event.text == Key.LeftArrow {
+                    root.seek-relative(-10);
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    root.seek-relative(10);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.volume-step(5);
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    root.volume-step(-5);
+                    return accept;
+                }
+                if event.text == "f" || event.text == Key.F11 {
+                    root.toggle-fullscreen();
+                    return accept;
+                }
+                if event.text == Key.Escape {
+                    root.escape-pressed();
+                    return accept;
+                }
+            } else if root.page == 1 && event.text == Key.Escape {
+                root.go-back();
+                return accept;
+            }
+            reject
+        }
+
+        // ---------------------------------------------------------------- Browse
+        Rectangle {
+            visible: root.page == 0;
+            VerticalLayout {
+                padding-top: 20px;
+                spacing: 16px;
+                HorizontalLayout {
+                    padding-left: root.side-pad;
+                    padding-right: root.side-pad;
+                    spacing: 10px;
+                    height: 40px;
+                    Text {
+                        text: "kino";
+                        font-size: 28px;
+                        font-weight: 800;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 20px; }
+                    VerticalLayout {
+                        alignment: center;
+                        Pill {
+                            text: "Filmy";
+                            active: root.kind == "movie";
+                            clicked => { root.select-kind("movie"); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Pill {
+                            text: "Seriály";
+                            active: root.kind == "series";
+                            clicked => { root.select-kind("series"); }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    LineEdit {
+                        width: 300px;
+                        placeholder-text: "Hľadať film alebo seriál…";
+                        text <=> root.search-text;
+                        accepted(text) => { root.search(text); }
+                    }
+                }
+                if root.status != "" : HorizontalLayout {
+                    padding-left: root.side-pad;
+                    Text {
+                        text: root.status;
+                        color: Theme.muted;
+                        font-size: 14px;
+                    }
+                }
+                lv := ListView {
+                    vertical-stretch: 1;
+                    for row in root.rows : HorizontalLayout {
+                        padding-left: root.side-pad;
+                        padding-right: root.side-pad;
+                        padding-bottom: root.gap;
+                        spacing: root.gap;
+                        alignment: start;
+                        for p in row.items : PosterCard {
+                            data: p;
+                            card-width: root.card-width;
+                            clicked(i) => { root.open-item(i); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --------------------------------------------------------------- Details
+        Rectangle {
+            visible: root.page == 1;
+            background: Theme.bg;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.detail-backdrop;
+                image-fit: cover;
+            }
+            Rectangle {
+                background: @linear-gradient(90deg, #0c0d12 0%, #0c0d12f2 38%, #0c0d1299 68%, #0c0d1233 100%);
+            }
+            Rectangle {
+                background: @linear-gradient(0deg, #0c0d12 0%, #0c0d1200 45%);
+            }
+            HorizontalLayout {
+                x: 64px;
+                y: 84px;
+                width: parent.width - 128px;
+                height: parent.height - 120px;
+                spacing: 44px;
+                alignment: start;
+                VerticalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 260px;
+                        height: 390px;
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        clip: true;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.detail-poster;
+                            image-fit: cover;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 16px;
+                    alignment: start;
+                    max-width: 680px;
+                    Text {
+                        text: root.detail-title;
+                        font-size: 40px;
+                        font-weight: 800;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.detail-meta;
+                        font-size: 15px;
+                        color: Theme.muted;
+                    }
+                    Text {
+                        text: root.detail-desc;
+                        font-size: 15px;
+                        color: #d5d8e3;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 6px; }
+                    HorizontalLayout {
+                        alignment: start;
+                        Btn {
+                            text: "Prehrať ukážku";
+                            primary: true;
+                            clicked => { root.play-demo(); }
+                        }
+                    }
+                    Rectangle { height: 6px; }
+                    Text {
+                        text: "Alebo prehraj vlastný zdroj (URL streamu alebo cesta k súboru):";
+                        font-size: 13px;
+                        color: Theme.muted;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        url := LineEdit {
+                            horizontal-stretch: 1;
+                            placeholder-text: "https://…  alebo  C:\\Videá\\film.mkv";
+                            accepted(text) => { root.play-url(text); }
+                        }
+                        Btn {
+                            text: "Prehrať";
+                            clicked => { root.play-url(url.text); }
+                        }
+                    }
+                }
+            }
+            IconButton {
+                x: 20px;
+                y: 20px;
+                icon: Icons.back;
+                stroke-icon: true;
+                clicked => { root.go-back(); }
+            }
+        }
+
+        // ---------------------------------------------------------------- Player
+        // No background here: the video is drawn underneath the UI by mpv.
+        Rectangle {
+            visible: root.page == 2;
+            TouchArea {
+                mouse-cursor: root.controls-visible ? MouseCursor.default : MouseCursor.none;
+                changed mouse-x => { root.activity(); }
+                changed mouse-y => { root.activity(); }
+                clicked => { root.toggle-pause(); }
+                double-clicked => { root.toggle-fullscreen(); }
+            }
+            if (root.loading || root.buffering) && root.error == "" : Rectangle {
+                width: 150px;
+                height: 44px;
+                border-radius: 22px;
+                background: #000000a0;
+                Text {
+                    text: "Načítavam…";
+                    color: Theme.text;
+                    font-size: 15px;
+                }
+            }
+            if root.error != "" : Rectangle {
+                width: min(parent.width - 80px, 640px);
+                height: err.preferred-height + 32px;
+                border-radius: 12px;
+                background: #2a1018e6;
+                err := Text {
+                    width: parent.width - 32px;
+                    text: root.error;
+                    color: #ffb4c0;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+            Rectangle {
+                opacity: root.controls-visible ? 1 : 0;
+                visible: self.opacity > 0.01;
+                animate opacity { duration: 220ms; }
+                Rectangle {
+                    y: 0;
+                    height: 110px;
+                    background: @linear-gradient(180deg, #000000b0 0%, #00000000 100%);
+                }
+                Rectangle {
+                    y: parent.height - 160px;
+                    height: 160px;
+                    background: @linear-gradient(0deg, #000000d0 0%, #00000000 100%);
+                }
+                b-back := IconButton {
+                    x: 20px;
+                    y: 20px;
+                    icon: Icons.back;
+                    stroke-icon: true;
+                    clicked => { root.player-back(); }
+                }
+                Text {
+                    x: 76px;
+                    y: 30px;
+                    width: parent.width - 120px;
+                    text: root.player-title;
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                seek := SeekBar {
+                    x: 28px;
+                    y: parent.height - 96px;
+                    width: parent.width - 56px;
+                    position: root.position;
+                    duration: root.duration;
+                    seek(t) => { root.seek-to(t); }
+                }
+                HorizontalLayout {
+                    x: 20px;
+                    y: parent.height - 66px;
+                    width: parent.width - 40px;
+                    height: 52px;
+                    spacing: 6px;
+                    b-play := IconButton {
+                        size: 50px;
+                        icon: root.paused ? Icons.play : Icons.pause;
+                        clicked => { root.toggle-pause(); }
+                    }
+                    b-rew := IconButton {
+                        label: "−10";
+                        clicked => { root.seek-relative(-10); }
+                    }
+                    b-fwd := IconButton {
+                        label: "+10";
+                        clicked => { root.seek-relative(10); }
+                    }
+                    Rectangle { width: 8px; }
+                    VerticalLayout {
+                        alignment: center;
+                        Path {
+                            width: 22px;
+                            height: 22px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: Icons.volume;
+                            fill: Theme.text;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        vol := VolumeBar {
+                            volume: root.volume;
+                            set-volume(v) => { root.set-volume(v); }
+                        }
+                    }
+                    Rectangle { width: 14px; }
+                    Text {
+                        text: root.time-text;
+                        color: Theme.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    b-fs := IconButton {
+                        icon: root.fullscreen ? Icons.windowed : Icons.fullscreen;
+                        stroke-icon: true;
+                        clicked => { root.toggle-fullscreen(); }
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ Perf HUD
+        if root.perf-visible : Rectangle {
+            x: parent.width - self.width - 14px;
+            y: 14px;
+            width: hud.preferred-width + 22px;
+            height: hud.preferred-height + 16px;
+            border-radius: 8px;
+            background: #000000c4;
+            hud := Text {
+                text: root.perf-text == "" ? "meriam…" : root.perf-text;
+                color: #7dffa8;
+                font-family: "Consolas";
+                font-size: 12px;
+            }
+        }
+    }
+}
