@@ -40,7 +40,7 @@ pub fn parse(json: &str) -> Tracks {
     }
     out.subs.insert(
         0,
-        Track { id: 0, label: "Vypnuté".into(), detail: String::new(), selected: !any_sub_selected },
+        Track { id: 0, label: crate::i18n::t("Vypnuté").into(), detail: String::new(), selected: !any_sub_selected },
     );
     out
 }
@@ -51,7 +51,7 @@ fn describe(t: &Value, n: usize) -> Track {
     let label = match (lang.is_empty(), title.is_empty()) {
         (false, _) => lang.clone(),
         (true, false) => title.clone(),
-        (true, true) => format!("Stopa {n}"),
+        (true, true) => crate::i18n::tf("Stopa {}", &[&n]),
     };
     let mut detail = Vec::new();
     if !lang.is_empty() && !title.is_empty() && !title.eq_ignore_ascii_case(&lang) {
@@ -64,10 +64,10 @@ fn describe(t: &Value, n: usize) -> Track {
         detail.push(channels(ch));
     }
     if t["forced"].as_bool() == Some(true) {
-        detail.push("Vynútené".into());
+        detail.push(crate::i18n::t("Vynútené").into());
     }
     if t["external"].as_bool() == Some(true) {
-        detail.push("Externé".into());
+        detail.push(crate::i18n::t("Externé").into());
     }
     Track {
         id: t["id"].as_i64().unwrap_or(0),
@@ -102,7 +102,7 @@ fn language(code: &str) -> String {
         "und" | "" => return String::new(),
         other => return other.to_uppercase(),
     };
-    name.into()
+    crate::i18n::t(name)
 }
 
 fn codec(c: &str) -> String {
@@ -113,7 +113,7 @@ fn codec(c: &str) -> String {
         "dvd_subtitle" => "VobSub".into(),
         "webvtt" => "WebVTT".into(),
         "mov_text" => "Text".into(),
-        "eia_608" | "cc_dec" => "Skryté titulky (CC)".into(),
+        "eia_608" | "cc_dec" => crate::i18n::t("Skryté titulky (CC)").into(),
         "eac3" => "E-AC-3".into(),
         "ac3" => "AC-3".into(),
         "truehd" => "TrueHD".into(),

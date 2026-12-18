@@ -27,6 +27,7 @@ ICONS = {
     "clear": ("cancel", False), "link": ("link", False), "key": ("key", False),
     "reset": ("restart_alt", False),
     "more": ("more_vert", False), "info": ("info", False), "mail": ("mail", False),
+    "palette": ("palette", False), "windows": ("desktop_windows", False),
 }
 
 out = [

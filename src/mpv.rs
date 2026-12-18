@@ -104,7 +104,7 @@ pub struct Api {
 impl Api {
     fn load() -> Result<Api, String> {
         let candidates = library_candidates();
-        let mut last_err = String::from("libmpv-2.dll sa nenašiel");
+        let mut last_err = crate::i18n::t("libmpv-2.dll sa nenašiel");
         for path in &candidates {
             if !path.exists() {
                 continue;
@@ -114,16 +114,14 @@ impl Api {
                 Err(e) => last_err = format!("{}: {e}", path.display()),
             }
         }
-        Err(format!(
-            "{last_err}. Polož libmpv-2.dll vedľa AbsoluteCinema.exe alebo nastav ACINEMA_LIBMPV."
-        ))
+        Err(crate::i18n::tf("{}. Polož libmpv-2.dll vedľa AbsoluteCinema.exe alebo nastav ACINEMA_LIBMPV.", &[&last_err]))
     }
 
     unsafe fn resolve(lib: libloading::Library) -> Result<Api, String> {
         macro_rules! sym {
             ($name:literal) => {
                 *unsafe { lib.get(concat!($name, "\0").as_bytes()) }
-                    .map_err(|e| format!("libmpv: chýba {}: {e}", $name))?
+                    .map_err(|e| crate::i18n::tf("libmpv: chýba {}: {}", &[&$name, &e]))?
             };
         }
         Ok(Api {

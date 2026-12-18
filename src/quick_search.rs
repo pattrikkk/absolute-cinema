@@ -92,7 +92,7 @@ fn run(q: String, generation: u64) {
     if catalogs.is_empty() {
         with_ui(|ui| {
             ui.set_quick_busy(false);
-            ui.set_quick_status("Žiadny nainštalovaný addon nepodporuje vyhľadávanie.".into());
+            ui.set_quick_status(crate::i18n::t("Žiadny nainštalovaný addon nepodporuje vyhľadávanie.").into());
         });
         return;
     }
@@ -148,7 +148,7 @@ fn deliver(generation: u64, metas: Vec<Meta>) {
         .iter()
         .map(|m| QuickResult {
             title: m.name.clone().into(),
-            detail: [m.year.as_str(), type_text(&m.kind)]
+            detail: [m.year.as_str(), &crate::i18n::t(type_text(&m.kind))]
                 .iter()
                 .filter(|p| !p.is_empty())
                 .copied()
@@ -177,7 +177,7 @@ fn deliver(generation: u64, metas: Vec<Meta>) {
     });
     with_ui(|ui| {
         ui.set_quick_busy(false);
-        ui.set_quick_status(if empty { SharedString::from("Nič sa nenašlo.") } else { SharedString::new() });
+        ui.set_quick_status(if empty { SharedString::from(crate::i18n::t("Nič sa nenašlo.")) } else { SharedString::new() });
     });
 }
 

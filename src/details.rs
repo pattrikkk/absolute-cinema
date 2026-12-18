@@ -231,7 +231,7 @@ fn open_with(meta: Meta, poster: Option<slint::Image>, video: Option<String>) {
         ui.set_detail_poster(poster.clone().unwrap_or_default());
         ui.set_detail_backdrop(slint::Image::default());
         ui.set_detail_is_series(is_series);
-        ui.set_detail_status("Načítavam…".into());
+        ui.set_detail_status(crate::i18n::t("Načítavam…").into());
         ui.set_seasons(ModelRc::default());
         ui.set_streams_status("".into());
         ui.set_streams_busy(false);
@@ -301,11 +301,11 @@ fn on_detail(generation: u64, result: Result<Detail, String>) {
                         .iter()
                         .map(|&n| SeasonItem {
                             number: n as i32,
-                            label: if n == 0 { "Špeciály".into() } else { format!("{n}. séria").into() },
+                            label: if n == 0 { crate::i18n::t("Špeciály").into() } else { crate::i18n::tf("{}. séria", &[&n]).into() },
                         })
                         .collect();
                     ui.set_seasons(ModelRc::from(Rc::new(VecModel::from(items))));
-                    ui.set_streams_status("Vyber epizódu.".into());
+                    ui.set_streams_status(crate::i18n::t("Vyber epizódu.").into());
                 });
                 // Continue watching: open on the episode the user is on.
                 let pending = DETAIL.with(|d| {
@@ -341,7 +341,7 @@ fn on_detail(generation: u64, result: Result<Detail, String>) {
             }
         }
         Err(e) => {
-            with_ui(|ui| ui.set_detail_status(format!("Detail sa nepodarilo načítať: {e}").into()));
+            with_ui(|ui| ui.set_detail_status(crate::i18n::tf("Detail sa nepodarilo načítať: {}", &[&e]).into()));
             // Movies can still be searched by their id.
             let target = DETAIL.with(|d| {
                 let d = d.borrow();
@@ -373,7 +373,7 @@ fn select_season(season: u32) {
     });
     update_counts();
     with_ui(|ui| {
-        ui.set_streams_status("Vyber epizódu.".into());
+        ui.set_streams_status(crate::i18n::t("Vyber epizódu.").into());
         ui.set_streams_busy(false);
         ui.set_streams_none(false);
     });
@@ -437,7 +437,7 @@ fn episode_items(d: &DetailState) -> Vec<EpisodeItem> {
             EpisodeItem {
             idx: i as i32,
             number: e.episode.to_string().into(),
-            title: if e.title.is_empty() { format!("Epizóda {}", e.episode).into() } else { e.title.as_str().into() },
+            title: if e.title.is_empty() { crate::i18n::tf("Epizóda {}", &[&e.episode]).into() } else { e.title.as_str().into() },
             desc: e.overview.as_str().into(),
             released: e.released.as_str().into(),
             selected: d.selected == Some(i),
@@ -599,19 +599,19 @@ fn update_status() {
         let busy = d.answered < d.total;
         if d.total == 0 {
             parts.push(
-                d.note.clone().unwrap_or_else(|| "Žiadny nainštalovaný addon ani plugin neposkytuje zdroje.".into()),
+                d.note.clone().unwrap_or_else(|| crate::i18n::t("Žiadny nainštalovaný addon ani plugin neposkytuje zdroje.").into()),
             );
             return (parts.join(" "), false, true);
         }
         if busy {
-            parts.push(format!("Hľadám zdroje… {}/{} · nájdených {found}", d.answered, d.total));
+            parts.push(crate::i18n::tf("Hľadám zdroje… {}/{} · nájdených {}", &[&d.answered, &d.total, &found]));
         } else if found == 0 {
-            parts.push("Nenašli sa žiadne prehrateľné zdroje.".into());
+            parts.push(crate::i18n::t("Nenašli sa žiadne prehrateľné zdroje.").into());
         } else {
-            parts.push(format!("Nájdených {found} zdrojov."));
+            parts.push(crate::i18n::tf("Nájdených {} zdrojov.", &[&found]));
         }
         if d.unsupported > 0 {
-            parts.push(format!("{} torrentových alebo externých odkazov sa nedá prehrať priamo.", d.unsupported));
+            parts.push(crate::i18n::tf("{} torrentových alebo externých odkazov sa nedá prehrať priamo.", &[&d.unsupported]));
         }
         if !d.failed.is_empty() {
             parts.push(format!("Neodpovedali: {}.", d.failed.join(", ")));

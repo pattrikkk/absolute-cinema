@@ -61,7 +61,7 @@ pub fn search(
     }
     let key = settings.tmdb_api_key.trim().to_string();
     if target.tmdb_id.is_none() && key.is_empty() {
-        note = Some("Pluginy potrebujú TMDB ID; tento titul ho nemá a TMDB kľúč nie je nastavený.".into());
+        note = Some(crate::i18n::t("Pluginy potrebujú TMDB ID; tento titul ho nemá a TMDB kľúč nie je nastavený.").into());
         return (total, note);
     }
     total += scrapers.len();
@@ -121,7 +121,7 @@ fn resolve_tmdb(cache: &Mutex<Option<String>>, target: &Target, key: &str) -> Re
         .and_then(|a| a.get(0))
         .map(|r| addons::text(r, "id"))
         .filter(|s| !s.is_empty())
-        .ok_or("TMDB nepozná tento titul")?;
+        .ok_or_else(|| crate::i18n::t("TMDB nepozná tento titul"))?;
     *cached = Some(id.clone());
     Ok(id)
 }

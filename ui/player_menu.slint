@@ -15,6 +15,9 @@ export struct TrackItem {
 
 component TrackRow inherits Rectangle {
     in property <TrackItem> data;
+    // Bottom corners of the last row follow the menu's corner (concentric),
+    // so its hover and press shapes line up with the container.
+    in property <length> end-radius;
     callback clicked;
     height: 56px;
     accessible-role: AccessibleRole.list-item;
@@ -25,17 +28,26 @@ component TrackRow inherits Rectangle {
     accessible-action-default => { root.clicked(); }
 
     bg := Rectangle {
-        border-radius: root.data.selected ? self.height / 2 : (ta.pressed ? Shape.large : Shape.medium);
-        animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+        property <length> r: root.data.selected ? self.height / 2 : (ta.pressed ? Shape.large : Shape.medium);
+        property <length> rb: max(self.r, root.end-radius);
+        animate r { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+        border-top-left-radius: self.r;
+        border-top-right-radius: self.r;
+        border-bottom-left-radius: self.rb;
+        border-bottom-right-radius: self.rb;
         background: root.data.selected ? Media.primary-container : transparent;
         animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
         Rectangle {
-            border-radius: parent.border-radius;
+            border-top-left-radius: parent.r;
+            border-top-right-radius: parent.r;
+            border-bottom-left-radius: parent.rb;
+            border-bottom-right-radius: parent.rb;
             background: (root.data.selected ? Media.on-primary-container : Media.on-surface)
                 .with-alpha(ta.has-hover ? State.hover : 0);
         }
         Ripple {
-            border-radius: parent.border-radius;
+            // The largest corner keeps it inside the row.
+            border-radius: parent.rb;
             pressed: ta.pressed;
             px: ta.pressed-x;
             py: ta.pressed-y;
@@ -183,8 +195,9 @@ export component TrackMenu inherits Rectangle {
         list := VerticalLayout {
             spacing: 2px;
             alignment: start;
-            for t in root.items : TrackRow {
+            for t[i] in root.items : TrackRow {
                 data: t;
+                end-radius: !root.offset && i == root.items.length - 1 ? Shape.extra-large - 8px : 0px;
                 clicked => { root.pick(t.id); }
             }
         }
@@ -204,7 +217,7 @@ export component TrackMenu inherits Rectangle {
             height: 32px;
             Text {
                 horizontal-stretch: 1;
-                text: "Posun titulkov";
+                text: @tr("Posun titulkov");
                 color: Media.on-surface;
                 font-size: Type.body-large;
                 vertical-alignment: center;
@@ -216,7 +229,7 @@ export component TrackMenu inherits Rectangle {
                 font-weight: Type.medium;
                 vertical-alignment: center;
                 accessible-role: AccessibleRole.text;
-                accessible-label: "Posun titulkov " + root.delay-text;
+                accessible-label: @tr("Posun titulkov ") + root.delay-text;
             }
         }
         HorizontalLayout {
@@ -224,29 +237,29 @@ export component TrackMenu inherits Rectangle {
             Segment {
                 first: true;
                 text: "−0,5";
-                label: "Titulky skôr o 0,5 s";
+                label: @tr("Titulky skôr o 0,5 s");
                 clicked => { root.delay-step(-0.5); }
             }
             Segment {
                 text: "−0,1";
-                label: "Titulky skôr o 0,1 s (Z)";
+                label: @tr("Titulky skôr o 0,1 s (Z)");
                 clicked => { root.delay-step(-0.1); }
             }
             Segment {
                 icon: Icons.reset;
-                label: "Zrušiť posun";
+                label: @tr("Zrušiť posun");
                 tonal: !root.delay-zero;
                 clicked => { root.delay-reset(); }
             }
             Segment {
                 text: "+0,1";
-                label: "Titulky neskôr o 0,1 s (X)";
+                label: @tr("Titulky neskôr o 0,1 s (X)");
                 clicked => { root.delay-step(0.1); }
             }
             Segment {
                 last: true;
                 text: "+0,5";
-                label: "Titulky neskôr o 0,5 s";
+                label: @tr("Titulky neskôr o 0,5 s");
                 clicked => { root.delay-step(0.5); }
             }
         }

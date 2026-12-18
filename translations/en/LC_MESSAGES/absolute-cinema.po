@@ -1,0 +1,671 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Predchádzajúce"
+msgstr "Previous"
+
+msgid "Ďalšie"
+msgstr "Next"
+
+msgid "Pozrieť"
+msgstr "Watch"
+
+msgid "Ďalšia epizóda"
+msgstr "Next episode"
+
+msgid "Možnosti"
+msgstr "Options"
+
+msgid "Otvoriť nastavenia"
+msgstr "Open settings"
+
+msgid "Epizóda "
+msgstr "Episode "
+
+msgid "Videné"
+msgstr "Watched"
+
+msgid "Posunúť doľava"
+msgstr "Scroll left"
+
+msgid "Posunúť doprava"
+msgstr "Scroll right"
+
+msgid "Pozícia"
+msgstr "Position"
+
+msgid "Hľadať (/)"
+msgstr "Search (/)"
+
+msgid "Hľadať"
+msgstr "Search"
+
+msgid "Hlavná navigácia"
+msgstr "Main navigation"
+
+msgid "Zbaliť navigáciu"
+msgstr "Collapse navigation"
+
+msgid "Rozbaliť navigáciu"
+msgstr "Expand navigation"
+
+msgid "Domov"
+msgstr "Home"
+
+msgid "Filmy"
+msgstr "Movies"
+
+msgid "Seriály"
+msgstr "Series"
+
+msgid "Nastavenia"
+msgstr "Settings"
+
+msgid "Hľadať filmy a seriály"
+msgstr "Search movies and series"
+
+msgid "Série"
+msgstr "Seasons"
+
+msgid "Zdroje"
+msgstr "Sources"
+
+msgid "Hľadajú sa zdroje"
+msgstr "Looking for sources"
+
+msgid "Zdroje dodávajú addony a pluginy, ktoré si pridáš v Nastaveniach."
+msgstr "Sources come from addons and plugins you add in Settings."
+
+msgid "Pridať zdroje"
+msgstr "Add sources"
+
+msgid "Kvalita"
+msgstr "Quality"
+
+msgid "Všetky"
+msgstr "All"
+
+msgid "Iné"
+msgstr "Other"
+
+msgid "Vlastná URL alebo súbor"
+msgstr "Custom URL or file"
+
+msgid "https://… alebo C:\\…"
+msgstr "https://… or C:\\…"
+
+msgid "Prehrať"
+msgstr "Play"
+
+msgid "Späť"
+msgstr "Undo"
+
+msgid "Vzhľad"
+msgstr "Appearance"
+
+msgid "Téma"
+msgstr "Theme"
+
+msgid "Tmavá"
+msgstr "Dark"
+
+msgid "Svetlá"
+msgstr "Light"
+
+msgid "Podľa systému"
+msgstr "System"
+
+msgid "Farba"
+msgstr "Color"
+
+msgid "Farba zvýraznenia Windows"
+msgstr "Windows accent color"
+
+msgid "Vlastná farba (#RRGGBB)"
+msgstr "Custom color (#RRGGBB)"
+
+msgid "Štýl farieb"
+msgstr "Color style"
+
+msgid "Tónový"
+msgstr "Tonal"
+
+msgid "Živý"
+msgstr "Vibrant"
+
+msgid "Expresívny"
+msgstr "Expressive"
+
+msgid "Jazyk"
+msgstr "Language"
+
+msgid "Slovenčina"
+msgstr "Slovak"
+
+msgid "Addony"
+msgstr "Addons"
+
+msgid "Katalógy, detaily a zdroje cez otvorený Stremio addon protokol."
+msgstr "Catalogs, details and sources through the open Stremio addon protocol."
+
+msgid "URL manifestu addonu"
+msgstr "Addon manifest URL"
+
+msgid "Nainštalovať"
+msgstr "Install"
+
+msgid "Nie je nainštalovaný žiadny addon. Bez addonu s katalógom zostane Domov prázdny."
+msgstr "No addon is installed. Without an addon with a catalog, Home stays empty."
+
+msgid "Odstrániť"
+msgstr "Remove"
+
+msgid "Pluginy"
+msgstr "Plugins"
+
+msgid "Repozitáre JavaScript scraperov kompatibilné s Nuvio. Každý beží izolovane, s časovým limitom."
+msgstr "Repositories of Nuvio-compatible JavaScript scrapers. Each runs isolated, with a time limit."
+
+msgid "URL repozitára pluginov"
+msgstr "Plugin repository URL"
+
+msgid "Pridať"
+msgstr "Add"
+
+msgid "Nie je pridaný žiadny repozitár pluginov."
+msgstr "No plugin repository added."
+
+msgid "Obnoviť"
+msgstr "Refresh"
+
+msgid "História pozerania"
+msgstr "Watch history"
+
+msgid "Prenes rozpozerané filmy a seriály a videné epizódy z Nuvio alebo zo Stremia. Novšie údaje v tomto počítači sa neprepíšu."
+msgstr "Bring over movies and series in progress and watched episodes from Nuvio or Stremio. Newer data on this computer is kept."
+
+msgid "Importovať z Nuvio"
+msgstr "Import from Nuvio"
+
+msgid "E-mail účtu Stremio"
+msgstr "Stremio account e-mail"
+
+msgid "Heslo"
+msgstr "Password"
+
+msgid "Importovať zo Stremia"
+msgstr "Import from Stremio"
+
+msgid "Heslo sa použije len na prihlásenie do Stremia a neuloží sa."
+msgstr "The password is only used to sign in to Stremio and is not saved."
+
+msgid "Niektoré pluginy potrebujú vlastný API kľúč (zadarmo na themoviedb.org)."
+msgstr "Some plugins need their own API key (free at themoviedb.org)."
+
+msgid "TMDB API kľúč (v3)"
+msgstr "TMDB API key (v3)"
+
+msgid "Ukladá sa len v tomto počítači."
+msgstr "Stored only on this computer."
+
+msgid "Uložiť"
+msgstr "Save"
+
+msgid "AbsoluteCinema je open-source softvér (GPL-3.0). Neobsahuje žiadny obsah ani zdroje; addony a pluginy si pridávaš sám a zodpovedáš za ich použitie."
+msgstr "AbsoluteCinema is open-source software (GPL-3.0). It contains no content or sources; you add addons and plugins yourself and are responsible for how you use them."
+
+msgid "Načítava sa video"
+msgstr "Loading video"
+
+msgid "Načítava sa vyrovnávacia pamäť"
+msgstr "Buffering"
+
+msgid "Vybrať iný zdroj"
+msgstr "Choose another source"
+
+msgid "Hlasitosť"
+msgstr "Volume"
+
+msgid "Zvuková stopa"
+msgstr "Audio track"
+
+msgid "Titulky"
+msgstr "Subtitles"
+
+msgid "Pozastaviť"
+msgstr "Pause"
+
+msgid "Späť o 10 s"
+msgstr "Back 10 s"
+
+msgid "Dopredu o 10 s"
+msgstr "Forward 10 s"
+
+msgid "Zvuk a zobrazenie"
+msgstr "Sound and display"
+
+msgid "Zapnúť zvuk (M)"
+msgstr "Unmute (M)"
+
+msgid "Stlmiť (M)"
+msgstr "Mute (M)"
+
+msgid "Video má len jednu zvukovú stopu"
+msgstr "The video has only one audio track"
+
+msgid "Zvuková stopa (A ďalšia)"
+msgstr "Audio track (A for next)"
+
+msgid "Titulky nie sú k dispozícii"
+msgstr "No subtitles available"
+
+msgid "Titulky (T)"
+msgstr "Subtitles (T)"
+
+msgid "Rýchlosť prehrávania: "
+msgstr "Playback speed: "
+
+msgid "Ukončiť celú obrazovku"
+msgstr "Exit full screen"
+
+msgid "Celá obrazovka"
+msgstr "Full screen"
+
+msgid "Hľadanie"
+msgstr "Search"
+
+msgid "Zavrieť hľadanie (Esc)"
+msgstr "Close search (Esc)"
+
+msgid "Vymazať"
+msgstr "Clear"
+
+msgid "Všetky výsledky pre „"
+msgstr "All results for “"
+
+msgid "Prehrať ďalšiu epizódu"
+msgstr "Play next episode"
+
+msgid "Pokračovať"
+msgstr "Resume"
+
+msgid "Prehrať od začiatku"
+msgstr "Play from the beginning"
+
+msgid "Všetky epizódy"
+msgstr "All episodes"
+
+msgid "Zobraziť detail"
+msgstr "Show details"
+
+msgid "Označiť epizódu ako videnú"
+msgstr "Mark episode as watched"
+
+msgid "Označiť ako videné"
+msgstr "Mark as watched"
+
+msgid "Odstrániť z Pokračovať"
+msgstr "Remove from Continue watching"
+
+msgid "meriam…"
+msgstr "measuring…"
+
+msgid "Načítava sa"
+msgstr "Loading"
+
+msgid "Vystrihnúť"
+msgstr "Cut"
+
+msgid "Kopírovať"
+msgstr "Copy"
+
+msgid "Prilepiť"
+msgstr "Paste"
+
+msgid "Vybrať všetko"
+msgstr "Select all"
+
+msgid "Skryť"
+msgstr "Hide"
+
+msgid "Zobraziť"
+msgstr "Show"
+
+msgid "Zavrieť"
+msgstr "Close"
+
+msgid "Posun titulkov"
+msgstr "Subtitle offset"
+
+msgid "Posun titulkov "
+msgstr "Subtitle offset "
+
+msgid "Titulky skôr o 0,5 s"
+msgstr "Subtitles 0.5 s earlier"
+
+msgid "Titulky skôr o 0,1 s (Z)"
+msgstr "Subtitles 0.1 s earlier (Z)"
+
+msgid "Zrušiť posun"
+msgstr "Reset offset"
+
+msgid "Titulky neskôr o 0,1 s (X)"
+msgstr "Subtitles 0.1 s later (X)"
+
+msgid "Titulky neskôr o 0,5 s"
+msgstr "Subtitles 0.5 s later"
+
+msgid "neplatná odpoveď: {}"
+msgstr "invalid response: {}"
+
+msgid "Toto nie je manifest addonu (chýba id)."
+msgstr "This is not an addon manifest (no id)."
+
+msgid "Katalóg sa nepodarilo načítať: {}"
+msgstr "Could not load the catalog: {}"
+
+msgid "Žiadny addon neposkytuje detail pre tento titul."
+msgstr "No addon provides details for this title."
+
+msgid "Ďalšia epizóda · {}"
+msgstr "Next episode · {}"
+
+msgid "zostáva {} h {} min"
+msgstr "{} h {} min left"
+
+msgid "zostáva {} min"
+msgstr "{} min left"
+
+msgid "{} odstránené z Pokračovať."
+msgstr "{} removed from Continue watching."
+
+msgid "{} je označené ako videné."
+msgstr "{} is marked as watched."
+
+msgid "{}{} je označené ako videné."
+msgstr "{}{} is marked as watched."
+
+msgid "Načítavam…"
+msgstr "Loading…"
+
+msgid "Špeciály"
+msgstr "Specials"
+
+msgid "{}. séria"
+msgstr "Season {}"
+
+msgid "Vyber epizódu."
+msgstr "Choose an episode."
+
+msgid "Detail sa nepodarilo načítať: {}"
+msgstr "Could not load details: {}"
+
+msgid "Epizóda {}"
+msgstr "Episode {}"
+
+msgid "Žiadny nainštalovaný addon ani plugin neposkytuje zdroje."
+msgstr "No installed addon or plugin provides sources."
+
+msgid "Hľadám zdroje… {}/{} · nájdených {}"
+msgstr "Looking for sources… {}/{} · {} found"
+
+msgid "Nenašli sa žiadne prehrateľné zdroje."
+msgstr "No playable sources found."
+
+msgid "Nájdených {} zdrojov."
+msgstr "{} sources found."
+
+msgid "{} torrentových alebo externých odkazov sa nedá prehrať priamo."
+msgstr "{} torrent or external links can't be played directly."
+
+msgid "Nuvio sa nenašlo v {}."
+msgstr "Nuvio was not found in {}."
+
+msgid "Stremio neodpovedá: {}"
+msgstr "Stremio is not responding: {}"
+
+msgid "Neplatná odpoveď Stremia: {}"
+msgstr "Invalid response from Stremio: {}"
+
+msgid "Stremio nevrátilo prihlásenie."
+msgstr "Stremio did not return a sign-in."
+
+msgid "Populárne {}"
+msgstr "Popular {}"
+
+msgid "Najlepšie hodnotené {}"
+msgstr "Top rated {}"
+
+msgid "Nové {}"
+msgstr "New {}"
+
+msgid "Výsledky pre „{}“"
+msgstr "Results for “{}”"
+
+msgid "Žiadne katalógy"
+msgstr "No catalogs"
+
+msgid "Nainštaluj addon s katalógom v Nastaveniach."
+msgstr "Install an addon with a catalog in Settings."
+
+msgid "Zadaj názov filmu alebo seriálu a stlač Enter."
+msgstr "Type a movie or series name and press Enter."
+
+msgid "Hľadám…"
+msgstr "Searching…"
+
+msgid "Nič sa nenašlo."
+msgstr "Nothing found."
+
+msgid "Katalógy sa nepodarilo načítať. Skontroluj pripojenie."
+msgstr "Could not load the catalogs. Check your connection."
+
+msgid "Pokračovať v pozeraní"
+msgstr "Continue watching"
+
+msgid "libmpv-2.dll sa nenašiel"
+msgstr "libmpv-2.dll was not found"
+
+msgid "{}. Polož libmpv-2.dll vedľa AbsoluteCinema.exe alebo nastav ACINEMA_LIBMPV."
+msgstr "{}. Put libmpv-2.dll next to AbsoluteCinema.exe or set ACINEMA_LIBMPV."
+
+msgid "libmpv: chýba {}: {}"
+msgstr "libmpv: missing {}: {}"
+
+msgid "Žiadny nainštalovaný addon nepodporuje vyhľadávanie."
+msgstr "No installed addon supports search."
+
+msgid "Addon {} bol odstránený."
+msgstr "Addon {} was removed."
+
+msgid "Repozitár {} bol odstránený."
+msgstr "Repository {} was removed."
+
+msgid "TMDB kľúč bol uložený."
+msgstr "The TMDB key was saved."
+
+msgid "Zadaj e-mail a heslo k účtu Stremio."
+msgstr "Enter your Stremio account e-mail and password."
+
+msgid "Addon {} je nainštalovaný."
+msgstr "Addon {} is installed."
+
+msgid "Addon sa nepodarilo nainštalovať: {}. Skontroluj URL a pripojenie."
+msgstr "Could not install the addon: {}. Check the URL and your connection."
+
+msgid "Repozitár {}: {} pluginov pripravených."
+msgstr "Repository {}: {} plugins ready."
+
+msgid "Repozitár sa nepodarilo {}: {}"
+msgstr "Could not {} the repository: {}"
+
+msgid "Import z {} hotový: {} rozpozeraných titulov, {} videných videí."
+msgstr "Import from {} done: {} titles in progress, {} watched videos."
+
+msgid "Pluginy potrebujú TMDB ID; tento titul ho nemá a TMDB kľúč nie je nastavený."
+msgstr "Plugins need a TMDB ID; this title has none and no TMDB key is set."
+
+msgid "TMDB nepozná tento titul"
+msgstr "TMDB does not know this title"
+
+msgid "Zadaj farbu v tvare #RRGGBB."
+msgstr "Enter a color as #RRGGBB."
+
+msgid "Vypnuté"
+msgstr "Off"
+
+msgid "Stopa {}"
+msgstr "Track {}"
+
+msgid "Vynútené"
+msgstr "Forced"
+
+msgid "Externé"
+msgstr "External"
+
+msgid "Skryté titulky (CC)"
+msgstr "Closed captions (CC)"
+
+msgid "Akčné"
+msgstr "Action"
+
+msgid "Dobrodružné"
+msgstr "Adventure"
+
+msgid "Animované"
+msgstr "Animated"
+
+msgid "Životopisné"
+msgstr "Biographical"
+
+msgid "Komediálne"
+msgstr "Comedy"
+
+msgid "Kriminálne"
+msgstr "Crime"
+
+msgid "Dokumentárne"
+msgstr "Documentary"
+
+msgid "Dramatické"
+msgstr "Drama"
+
+msgid "Rodinné"
+msgstr "Family"
+
+msgid "Historické"
+msgstr "Historical"
+
+msgid "Hororové"
+msgstr "Horror"
+
+msgid "Mysteriózne"
+msgstr "Mystery"
+
+msgid "Romantické"
+msgstr "Romance"
+
+msgid "Športové"
+msgstr "Sports"
+
+msgid "Napínavé"
+msgstr "Thriller"
+
+msgid "Vojnové"
+msgstr "War"
+
+msgid "Westernové"
+msgstr "Western"
+
+msgid "seriály"
+msgstr "series"
+
+msgid "filmy"
+msgstr "movies"
+
+msgid "Čeština"
+msgstr "Czech"
+
+msgid "Angličtina"
+msgstr "English"
+
+msgid "Nemčina"
+msgstr "German"
+
+msgid "Francúzština"
+msgstr "French"
+
+msgid "Španielčina"
+msgstr "Spanish"
+
+msgid "Taliančina"
+msgstr "Italian"
+
+msgid "Poľština"
+msgstr "Polish"
+
+msgid "Maďarčina"
+msgstr "Hungarian"
+
+msgid "Ruština"
+msgstr "Russian"
+
+msgid "Ukrajinčina"
+msgstr "Ukrainian"
+
+msgid "Portugalčina"
+msgstr "Portuguese"
+
+msgid "Holandčina"
+msgstr "Dutch"
+
+msgid "Japončina"
+msgstr "Japanese"
+
+msgid "Kórejčina"
+msgstr "Korean"
+
+msgid "Čínština"
+msgstr "Chinese"
+
+msgid "Turečtina"
+msgstr "Turkish"
+
+msgid "Chorvátčina"
+msgstr "Croatian"
+
+msgid "Rumunčina"
+msgstr "Romanian"
+
+msgid "Švédčina"
+msgstr "Swedish"
+
+msgid "Seriál"
+msgstr "Series"
+
+msgid "obnoviť"
+msgstr "refresh"
+
+msgid "pridať"
+msgstr "add"
+
+msgid "neznáma chyba"
+msgstr "unknown error"
+
+msgid "{} titulov"
+msgstr "{} titles"
+
+msgid "Toto nie je repozitár pluginov (chýba zoznam scrapers)."
+msgstr "This is not a plugin repository (no scrapers list)."
+
+msgid "Repozitár neobsahuje žiadne pluginy pre desktop."
+msgstr "The repository has no desktop plugins."
+
+msgid "Pluginy sa nepodarilo stiahnuť: {}"
+msgstr "Could not download the plugins: {}"
+
+msgid "Prehrávanie zlyhalo: {}"
+msgstr "Playback failed: {}"

@@ -6,6 +6,7 @@ mod continue_watching;
 mod details;
 mod history;
 mod home;
+mod i18n;
 mod images;
 mod mpv;
 mod perf;
@@ -18,6 +19,7 @@ mod sources;
 mod sources_test;
 mod store;
 mod stream_info;
+mod theme;
 mod tracks;
 mod video;
 
@@ -211,12 +213,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui = AppWindow::new()?;
     mark(started, "window created");
     ui.global::<Motion>().set_reduce(!system_animations_enabled());
-    if let Ok(theme) = std::env::var("ACINEMA_THEME") {
-        // Development aid: preview a theme without changing the saved setting.
-        ui.set_theme_mode(if theme == "light" { 1 } else { 0 });
-    }
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
     STATE.with(|s| s.borrow_mut().volume = 100.0);
+    // Language first, so every text built from here on is in it.
+    // ACINEMA_LANG: a language for this run only (testing).
+    let lang = std::env::var("ACINEMA_LANG").unwrap_or_else(|_| i18n::initial_language());
+    i18n::set_language(&lang);
+    ui.set_language(lang.into());
+    ui.on_set_language(|lang| {
+        store::update(|s| s.language = lang.to_string());
+        i18n::set_language(&lang);
+        with_ui(|ui| ui.set_language(lang.clone()));
+        // Rebuild the texts made in Rust (row titles, statuses).
+        if with_page() == 0 {
+            home::show(&home::current_tab(), &home::current_search());
+        }
+        continue_watching::refresh();
+    });
 
     let _ = LOADER.set(images::Loader::new(6, |job, pixels| {
         let _ = slint::invoke_from_event_loop(move || on_image(job, pixels));
@@ -230,6 +243,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     SUB_ROWS.with(|m| ui.set_sub_tracks(slint::ModelRc::from(m.clone())));
     details::install(&ui);
     settings_page::install(&ui);
+    theme::install(&ui);
     perf::install(&ui, started)?;
 
     // Load libmpv off the UI thread so it never delays the first frame.
@@ -766,7 +780,11 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             };
             ui.set_subs_count(t.sub_count as i32);
             // Test aid: ACINEMA_OPEN_TRACKS=1 opens the track menu once tracks are known.
-            if std::env::var_os("ACINEMA_OPEN_TRACKS").is_some() && !t.subs.is_empty() && t.sub_count > 0 {
+            // ACINEMA_OPEN_TRACKS=audio opens the audio menu instead.
+            if std::env::var("ACINEMA_OPEN_TRACKS").is_ok_and(|v| v == "audio") && t.audio.len() > 1 {
+                ui.set_track_menu(1);
+                ui.set_controls_visible(true);
+            } else if std::env::var_os("ACINEMA_OPEN_TRACKS").is_some() && !t.subs.is_empty() && t.sub_count > 0 {
                 ui.set_track_menu(2);
                 ui.set_controls_visible(true);
             }
@@ -792,7 +810,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
         }
         Error(e) => with_ui(|ui| {
             ui.set_loading(false);
-            ui.set_error(format!("Prehrávanie zlyhalo: {e}").into());
+            ui.set_error(crate::i18n::tf("Prehrávanie zlyhalo: {}", &[&e]).into());
         }),
     }
 }

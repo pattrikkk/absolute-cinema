@@ -34,6 +34,7 @@ dependencies = [
  "hmac",
  "image",
  "libloading 0.9.1",
+ "material-colors",
  "md-5",
  "pbkdf2",
  "rquickjs",
@@ -2898,6 +2899,17 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
+]
+
+[[package]]
+name = "material-colors"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57a5bf6a9d1cf6319a36cebc589b9a681a6b1c699e162f27c020877783579cc7"
+dependencies = [
+ "ahash",
+ "indexmap",
+ "serde",
 ]
 
 [[package]]

@@ -1,42 +1,80 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Material 3 design tokens. Screens use these semantic roles only; literal
-// values live here. Colors are a "tonal spot" scheme generated from the brand
-// seed #8b6cff (tone = CIELAB L*); every on-color/container pair was checked
-// for at least 4.5:1 contrast in both themes.
+// values live here.
 
+export struct Scheme {
+    primary: color,
+    on-primary: color,
+    primary-container: color,
+    on-primary-container: color,
+    secondary: color,
+    on-secondary: color,
+    secondary-container: color,
+    on-secondary-container: color,
+    tertiary: color,
+    on-tertiary: color,
+    tertiary-container: color,
+    on-tertiary-container: color,
+    error: color,
+    on-error: color,
+    error-container: color,
+    on-error-container: color,
+    surface: color,
+    surface-bright: color,
+    surface-container-lowest: color,
+    surface-container-low: color,
+    surface-container: color,
+    surface-container-high: color,
+    surface-container-highest: color,
+    on-surface: color,
+    on-surface-variant: color,
+    outline: color,
+    outline-variant: color,
+    inverse-surface: color,
+    inverse-on-surface: color,
+    inverse-primary: color,
+}
+
+// Colors come from a seed color through the Material color system (HCT
+// tonal palettes, M3 Expressive spec): Rust fills `light-scheme` and
+// `dark-scheme` from the user's seed and style. The defaults below are the
+// tonal-spot scheme of the brand seed #8b6cff, used until then.
 export global Theme {
     in-out property <bool> dark: true;
+    in-out property <Scheme> light-scheme: { primary: #655495, on-primary: #ffffff, primary-container: #e9ddff, on-primary-container: #1a1249, secondary: #635a74, on-secondary: #ffffff, secondary-container: #e8defc, on-secondary-container: #1e182d, tertiary: #864d5c, on-tertiary: #ffffff, tertiary-container: #ffd9e1, on-tertiary-container: #3a071a, error: #c00020, on-error: #ffffff, error-container: #ffdad5, on-error-container: #3c0700, surface: #fbf8ff, surface-bright: #fbf8ff, surface-container-lowest: #ffffff, surface-container-low: #f5f2fb, surface-container: #f0ecf6, surface-container-high: #eae7f0, surface-container-highest: #e4e1ea, on-surface: #1d1a21, on-surface-variant: #494552, outline: #7a7584, outline-variant: #cac4d4, inverse-surface: #322f36, inverse-on-surface: #f3eff9, inverse-primary: #d1bcff };
+    in-out property <Scheme> dark-scheme: { primary: #d1bcff, on-primary: #332661, primary-container: #4c3c7b, on-primary-container: #e9ddff, secondary: #ccc2df, on-secondary: #342d44, secondary-container: #4b435b, on-secondary-container: #e8defc, tertiary: #f7b5c4, on-tertiary: #4c1d2d, tertiary-container: #6c3645, on-tertiary-container: #ffd9e1, error: #ffb4a9, on-error: #68000b, error-container: #930016, on-error-container: #ffdad5, surface: #151219, surface-bright: #3a383f, surface-container-lowest: #100d15, surface-container-low: #1d1a21, surface-container: #211e25, surface-container-high: #2b2930, surface-container-highest: #36343b, on-surface: #e4e1ea, on-surface-variant: #cac4d4, outline: #948e9e, outline-variant: #494552, inverse-surface: #e4e1ea, inverse-on-surface: #322f36, inverse-primary: #655495 };
+    property <Scheme> s: dark ? dark-scheme : light-scheme;
 
-    out property <color> primary: dark ? #d1bcff : #655495;
-    out property <color> on-primary: dark ? #332661 : #ffffff;
-    out property <color> primary-container: dark ? #4c3c7b : #e9ddff;
-    out property <color> on-primary-container: dark ? #e9ddff : #1a1249;
-    out property <color> secondary: dark ? #ccc2df : #635a74;
-    out property <color> on-secondary: dark ? #342d44 : #ffffff;
-    out property <color> secondary-container: dark ? #4b435b : #e8defc;
-    out property <color> on-secondary-container: dark ? #e8defc : #1e182d;
-    out property <color> tertiary: dark ? #f7b5c4 : #864d5c;
-    out property <color> tertiary-container: dark ? #6c3645 : #ffd9e1;
-    out property <color> on-tertiary-container: dark ? #ffd9e1 : #3a071a;
-    out property <color> error: dark ? #ffb4a9 : #c00020;
-    out property <color> on-error: dark ? #68000b : #ffffff;
-    out property <color> error-container: dark ? #930016 : #ffdad5;
-    out property <color> on-error-container: dark ? #ffdad5 : #3c0700;
-
-    out property <color> surface: dark ? #151219 : #fbf8ff;
-    out property <color> surface-bright: dark ? #3a383f : #fbf8ff;
-    out property <color> surface-container-lowest: dark ? #100d15 : #ffffff;
-    out property <color> surface-container-low: dark ? #1d1a21 : #f5f2fb;
-    out property <color> surface-container: dark ? #211e25 : #f0ecf6;
-    out property <color> surface-container-high: dark ? #2b2930 : #eae7f0;
-    out property <color> surface-container-highest: dark ? #36343b : #e4e1ea;
-    out property <color> on-surface: dark ? #e4e1ea : #1d1a21;
-    out property <color> on-surface-variant: dark ? #cac4d4 : #494552;
-    out property <color> outline: dark ? #948e9e : #7a7584;
-    out property <color> outline-variant: dark ? #494552 : #cac4d4;
-    out property <color> inverse-surface: dark ? #e4e1ea : #322f36;
-    out property <color> inverse-on-surface: dark ? #322f36 : #f3eff9;
-    out property <color> inverse-primary: dark ? #655495 : #d1bcff;
+    out property <color> primary: s.primary;
+    out property <color> on-primary: s.on-primary;
+    out property <color> primary-container: s.primary-container;
+    out property <color> on-primary-container: s.on-primary-container;
+    out property <color> secondary: s.secondary;
+    out property <color> on-secondary: s.on-secondary;
+    out property <color> secondary-container: s.secondary-container;
+    out property <color> on-secondary-container: s.on-secondary-container;
+    out property <color> tertiary: s.tertiary;
+    out property <color> on-tertiary: s.on-tertiary;
+    out property <color> tertiary-container: s.tertiary-container;
+    out property <color> on-tertiary-container: s.on-tertiary-container;
+    out property <color> error: s.error;
+    out property <color> on-error: s.on-error;
+    out property <color> error-container: s.error-container;
+    out property <color> on-error-container: s.on-error-container;
+    out property <color> surface: s.surface;
+    out property <color> surface-bright: s.surface-bright;
+    out property <color> surface-container-lowest: s.surface-container-lowest;
+    out property <color> surface-container-low: s.surface-container-low;
+    out property <color> surface-container: s.surface-container;
+    out property <color> surface-container-high: s.surface-container-high;
+    out property <color> surface-container-highest: s.surface-container-highest;
+    out property <color> on-surface: s.on-surface;
+    out property <color> on-surface-variant: s.on-surface-variant;
+    out property <color> outline: s.outline;
+    out property <color> outline-variant: s.outline-variant;
+    out property <color> inverse-surface: s.inverse-surface;
+    out property <color> inverse-on-surface: s.inverse-on-surface;
+    out property <color> inverse-primary: s.inverse-primary;
     out property <color> scrim: #000000;
     out property <color> shadow: #000000;
 }
@@ -44,19 +82,19 @@ export global Theme {
 // The player always sits on video, so its controls use the dark scheme
 // whatever the app theme is.
 export global Media {
-    out property <color> on-surface: #e4e1ea;
-    out property <color> on-surface-variant: #cac4d4;
-    out property <color> primary: #d1bcff;
-    out property <color> on-primary: #332661;
-    out property <color> primary-container: #4c3c7b;
-    out property <color> on-primary-container: #e9ddff;
+    out property <color> on-surface: Theme.dark-scheme.on-surface;
+    out property <color> on-surface-variant: Theme.dark-scheme.on-surface-variant;
+    out property <color> primary: Theme.dark-scheme.primary;
+    out property <color> on-primary: Theme.dark-scheme.on-primary;
+    out property <color> primary-container: Theme.dark-scheme.primary-container;
+    out property <color> on-primary-container: Theme.dark-scheme.on-primary-container;
     out property <color> track: #ffffff40;
     out property <color> scrim: #000000;
-    out property <color> error-container: #930016;
-    out property <color> on-error-container: #ffdad5;
-    out property <color> container: #211e25e6;
-    out property <color> inverse-surface: #e4e1ea;
-    out property <color> inverse-on-surface: #322f36;
+    out property <color> error-container: Theme.dark-scheme.error-container;
+    out property <color> on-error-container: Theme.dark-scheme.on-error-container;
+    out property <color> container: Theme.dark-scheme.surface-container.with-alpha(0.9);
+    out property <color> inverse-surface: Theme.dark-scheme.inverse-surface;
+    out property <color> inverse-on-surface: Theme.dark-scheme.inverse-on-surface;
 }
 
 // State-layer and disabled opacities.

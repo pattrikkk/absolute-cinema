@@ -85,7 +85,7 @@ pub fn fetch_repo(input: &str, previous: Option<&Repo>) -> Result<Repo, String> 
     let list = manifest
         .get("scrapers")
         .and_then(Value::as_array)
-        .ok_or("Toto nie je repozitár pluginov (chýba zoznam scrapers).")?;
+        .ok_or_else(|| crate::i18n::t("Toto nie je repozitár pluginov (chýba zoznam scrapers)."))?;
     let base = url.split('?').next().unwrap_or("").trim_end_matches("/manifest.json").to_string();
     let base = base.rsplit_once('/').filter(|_| base.ends_with(".json")).map_or(base.clone(), |(b, _)| b.to_string());
     let _ = std::fs::create_dir_all(code_dir());
@@ -132,9 +132,9 @@ pub fn fetch_repo(input: &str, previous: Option<&Repo>) -> Result<Repo, String> 
     }
     if scrapers.is_empty() {
         return Err(if errors.is_empty() {
-            "Repozitár neobsahuje žiadne pluginy pre desktop.".into()
+            crate::i18n::t("Repozitár neobsahuje žiadne pluginy pre desktop.")
         } else {
-            format!("Pluginy sa nepodarilo stiahnuť: {}", errors.join("; "))
+            crate::i18n::tf("Pluginy sa nepodarilo stiahnuť: {}", &[&errors.join("; ")])
         });
     }
     Ok(Repo {

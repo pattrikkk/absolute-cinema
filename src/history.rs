@@ -393,7 +393,7 @@ pub fn from_nuvio(progress: &BTreeMap<String, String>, watched: &BTreeMap<String
 pub fn import_nuvio() -> Result<(usize, usize), String> {
     let dir = nuvio_dir();
     let progress = std::fs::read_to_string(dir.join("nuvio_watch_progress.properties"))
-        .map_err(|_| format!("Nuvio sa nenašlo v {}.", dir.display()))?;
+        .map_err(|_| crate::i18n::tf("Nuvio sa nenašlo v {}.", &[&dir.display()]))?;
     let watched = std::fs::read_to_string(dir.join("nuvio_watched.properties")).unwrap_or_default();
     let (entries, seen) = from_nuvio(&parse_properties(&progress), &parse_properties(&watched));
     Ok(merge(entries, seen))
@@ -409,16 +409,17 @@ fn stremio_call(method: &str, body: Value) -> Result<Value, String> {
         .post(&url)
         .header("Content-Type", "application/json")
         .send(body.to_string())
-        .map_err(|e| format!("Stremio neodpovedá: {e}"))?;
+        .map_err(|e| crate::i18n::tf("Stremio neodpovedá: {}", &[&e]))?;
     let text = resp
         .body_mut()
         .with_config()
         .limit(64 * 1024 * 1024)
         .read_to_string()
-        .map_err(|e| format!("Neplatná odpoveď Stremia: {e}"))?;
-    let json: Value = serde_json::from_str(&text).map_err(|e| format!("Neplatná odpoveď Stremia: {e}"))?;
+        .map_err(|e| crate::i18n::tf("Neplatná odpoveď Stremia: {}", &[&e]))?;
+    let json: Value = serde_json::from_str(&text).map_err(|e| crate::i18n::tf("Neplatná odpoveď Stremia: {}", &[&e]))?;
     if let Some(err) = json.get("error") {
         let msg = err.get("message").and_then(Value::as_str).unwrap_or("neznáma chyba");
+        let msg = crate::i18n::t(msg);
         return Err(format!("Stremio: {msg}"));
     }
     Ok(json.get("result").cloned().unwrap_or(Value::Null))
@@ -487,7 +488,7 @@ pub fn from_stremio(items: &[Value]) -> (Vec<Entry>, Vec<String>) {
 /// library, and merges it in.
 pub fn import_stremio(email: &str, password: &str) -> Result<(usize, usize), String> {
     let login = stremio_call("login", serde_json::json!({ "type": "Login", "email": email, "password": password, "facebook": false }))?;
-    let key = login.get("authKey").and_then(Value::as_str).ok_or("Stremio nevrátilo prihlásenie.")?.to_string();
+    let key = login.get("authKey").and_then(Value::as_str).ok_or_else(|| crate::i18n::t("Stremio nevrátilo prihlásenie."))?.to_string();
     let items = stremio_call(
         "datastoreGet",
         serde_json::json!({ "authKey": key, "collection": "libraryItem", "ids": [], "all": true }),

@@ -69,8 +69,9 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   - **Navigačná lišta:** M3 Expressive navigation rail. Hore je menu, ktoré ju s pružinou
     rozbalí z 96 na 220 px (stav sa uloží), pod ním FAB hľadania: zaoblený štvorec, ktorý sa
     pri otvorenom hľadaní zmení na kruh, v rozbalenej lište na pilulku s textom.
-  - **Katalóg:** rady sú M3 carousel: plagáty v zaoblenej maske (28 px), na okraji radu je
-    zúžená položka namiesto orezanej a plagát v nej zostáva vycentrovaný (paralaxa).
+  - **Katalóg:** rady plagátov v zaoblenej maske (28 px). Šírka položiek sa vždy vypočíta
+    tak, aby sa do radu zmestil celý počet, a šípky posúvajú o celé strany, takže na okraji
+    nie je nikdy orezaná položka.
   - **Pokračovať v pozeraní:** rad širokých kariet pod banerom s Expressive priebehom
     (indikátor, medzera, dráha), časom do konca a značkou „Ďalšia epizóda“. Pravý klik alebo ⋮
     otvorí Expressive menu v dvoch skupinách: pokračovať / od začiatku / detail a označiť
@@ -113,6 +114,15 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   všetky prechody sú okamžité a indikátor načítavania sa iba pomaly otáča.
 - **Klávesnica:** Tab prechádza ovládacie prvky (fokus sa ukáže len pri klávesnici), šípky
   posúvajú v radoch a záložkách sérií, Enter/medzerník aktivuje, PageUp/PageDown posúva stránku.
+- **Farby:** svetlá aj tmavá paleta sa počítajú z jednej farby (seed) Material farebným
+  systémom (HCT tónové palety, spec M3 Expressive, crate `material-colors`). V Nastaveniach
+  → Vzhľad sa volí téma (tmavá, svetlá, podľa systému), farba (predvoľby, vlastná `#RRGGBB`
+  alebo farba zvýraznenia Windows) a štýl (tónový, živý, expresívny). „Podľa systému“ číta
+  tému aplikácií Windows a zmenu témy či farby vo Windows prevezme do 2 s bez reštartu.
+- **Jazyk:** slovenčina a angličtina, prepína sa v Nastaveniach okamžite. Predvolene podľa
+  jazyka Windows (slovenčina/čeština → slovenčina, inak angličtina). Slovenčina je zdrojový
+  jazyk; preklad je v `translations/en/LC_MESSAGES/absolute-cinema.po` a používa ho UI
+  (`@tr`, preklady vložené do aplikácie) aj Rust (`src/i18n.rs`).
 - **Písmo a ikony:** Google Sans Flex (variabilné, SIL OFL 1.1, `ui/fonts/`) je vložené
   do aplikácie. Ikony sú Material Symbols Rounded (Apache-2.0, `ui/icons-src/`), z ktorých
   `tools/gen_icons.py` generuje `ui/icons.slint`; vybrané položky navigácie majú vyplnenú
@@ -142,6 +152,8 @@ seriáli sa do „Pokračovať“ dostane ďalšia epizóda.
 | `ACINEMA_SMOKE` | Automatický test: posúva domovskú obrazovku, otvorí titul, prehrá ukážku, pretáča, loguje výkon a záseky, skončí |
 | `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `continue` otvorí prvú položku „Pokračovať“, `menu` jej menu, `import-nuvio` spustí import; `play:<url>` rovno prehrá adresu (pre vývoj) |
 | `ACINEMA_THEME` | `light` alebo `dark`: vynúti tému bez uloženia (pre vývoj) |
+| `ACINEMA_LANG` | `sk` alebo `en`: jazyk pre tento beh bez uloženia (pre vývoj) |
+| `ACINEMA_OPEN_TRACKS` | po načítaní stôp otvorí menu titulkov; `audio` otvorí menu zvukových stôp (pre vývoj) |
 | `ACINEMA_PLUGIN_LOG` | Vypisuje `console.log` pluginov a chyby ich JS úloh |
 | `ACINEMA_VSYNC=dwm` | Časovanie snímok podľa kompozítora (`DwmFlush`) namiesto vsyncu ovládača |
 | `ACINEMA_DATA_DIR` | Iný priečinok s nastaveniami (testy tak nemenia tvoj profil) |
@@ -198,7 +210,8 @@ a po 10 s nečinnosti sa zruší.
 
 Súčasťou sú aj diela tretích strán pod vlastnými licenciami, kompatibilnými s GPL-3.0:
 písmo Google Sans Flex (SIL Open Font License 1.1, [ui/fonts/OFL.txt](ui/fonts/OFL.txt)) a
-ikony Material Symbols od Googlu (Apache-2.0, [ui/icons-src/LICENSE](ui/icons-src/LICENSE)).
+ikony Material Symbols od Googlu (Apache-2.0, [ui/icons-src/LICENSE](ui/icons-src/LICENSE)) a
+knižnica `material-colors` (MIT alebo Apache-2.0).
 
 Projekt je inšpirovaný aplikáciou [Nuvio Desktop](https://github.com/NuvioMedia/NuvioDesktop)
 (GPL-3.0). Kód prevzatý alebo preložený z nej je v hlavičke súboru označený zdrojom

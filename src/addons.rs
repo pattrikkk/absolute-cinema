@@ -32,7 +32,7 @@ pub fn get_json(url: &str) -> Result<Value, String> {
         .limit(16 * 1024 * 1024)
         .read_to_string()
         .map_err(|e| e.to_string())?;
-    serde_json::from_str(&body).map_err(|e| format!("neplatná odpoveď: {e}"))
+    serde_json::from_str(&body).map_err(|e| crate::i18n::tf("neplatná odpoveď: {}", &[&e]))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,7 +71,7 @@ pub fn install(input: &str) -> Result<Addon, String> {
     let url = normalize_url(input);
     let manifest = get_json(&format!("{url}/manifest.json"))?;
     if manifest.get("id").and_then(Value::as_str).is_none() {
-        return Err("Toto nie je manifest addonu (chýba id).".into());
+        return Err(crate::i18n::t("Toto nie je manifest addonu (chýba id).").into());
     }
     Ok(Addon { url, manifest })
 }
@@ -197,7 +197,7 @@ pub fn catalog(
         .collect();
     let suffix = if extra.is_empty() { String::new() } else { format!("/{}", extra.join("&")) };
     let json = get_json(&format!("{addon_url}/catalog/{kind}/{}{suffix}.json", encode(id)))
-        .map_err(|e| format!("Katalóg sa nepodarilo načítať: {e}"))?;
+        .map_err(|e| crate::i18n::tf("Katalóg sa nepodarilo načítať: {}", &[&e]))?;
     let metas = json.get("metas").and_then(Value::as_array).cloned().unwrap_or_default();
     Ok(metas.iter().filter_map(|m| parse_meta(m, kind)).collect())
 }
@@ -254,7 +254,7 @@ pub struct Detail {
 }
 
 pub fn detail(addons: &[Addon], kind: &str, id: &str) -> Result<Detail, String> {
-    let mut last_err = "Žiadny addon neposkytuje detail pre tento titul.".to_string();
+    let mut last_err = crate::i18n::t("Žiadny addon neposkytuje detail pre tento titul.");
     for addon in addons.iter().filter(|a| a.supports("meta", kind, id)) {
         match get_json(&format!("{}/meta/{kind}/{}.json", addon.url, encode(id))) {
             Ok(json) => {

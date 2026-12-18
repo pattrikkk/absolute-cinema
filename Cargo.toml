@@ -23,6 +23,7 @@ hex = "0.4.3"
 hmac = "0.12"
 image = { version = "0.25.10", default-features = false, features = ["webp", "jpeg", "png"] }
 libloading = "0.9.1"
+material-colors = "0.5.0"
 md-5 = "0.10"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 rquickjs = "0.15.0"
@@ -50,5 +51,5 @@ strip = true
 opt-level = 2
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation", "Win32_Media", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation", "Win32_Media", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Globalization"] }
 

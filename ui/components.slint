@@ -96,7 +96,7 @@ export component CircularProgress inherits Rectangle {
     width: size;
     height: size;
     accessible-role: progress-indicator;
-    accessible-label: "Načítava sa";
+    accessible-label: @tr("Načítava sa");
     property <float> t: mod(animation-tick() / 1ms, 1333) / 1333;
     property <float> r: (root.size - root.thickness) / 2px;
     property <float> c: root.size / 2px;
@@ -126,7 +126,7 @@ export component LinearProgress inherits Rectangle {
     background: root.track;
     clip: true;
     accessible-role: progress-indicator;
-    accessible-label: "Načítava sa";
+    accessible-label: @tr("Načítava sa");
     property <float> t: mod(animation-tick() / 1ms, 1800) / 1800;
     Rectangle {
         x: (root.t * 1.5 - 0.5) * root.width;
@@ -147,7 +147,7 @@ export component LoadingIndicator inherits Rectangle {
     in property <bool> contained;
     in property <color> tint: root.contained ? Theme.on-primary-container : Theme.primary;
     in property <color> container: Theme.primary-container;
-    in property <string> label: "Načítava sa";
+    in property <string> label: @tr("Načítava sa");
     width: size;
     height: size;
     border-radius: size / 2;
@@ -461,6 +461,8 @@ export component IconButton inherits Rectangle {
     in property <length> size: 40px;
     in property <length> icon-size: 24px;
     in property <bool> tip-above;
+    // No tooltip (e.g. when a panel opens where the tooltip would be).
+    in property <bool> no-tip;
     in property <bool> selected;
     in property <bool> wide;
     // Container width when it differs from the height (0 = automatic).
@@ -555,7 +557,7 @@ export component IconButton inherits Rectangle {
         triggered => { root.tip = true; }
     }
     // Plain tooltip.
-    if root.tip : Rectangle {
+    if root.tip && !root.no-tip : Rectangle {
         property <length> w: tip-text.preferred-width + 16px;
         x: (root.width - self.w) / 2;
         y: root.tip-above ? -self.height - 4px : root.height + 4px;
@@ -933,21 +935,21 @@ export component TextField inherits VerticalLayout {
             enabled: root.enabled;
             Menu {
                 MenuItem {
-                    title: "Vystrihnúť";
+                    title: @tr("Vystrihnúť");
                     enabled: input.has-selection && !root.password;
                     activated => { input.cut(); }
                 }
                 MenuItem {
-                    title: "Kopírovať";
+                    title: @tr("Kopírovať");
                     enabled: input.has-selection && !root.password;
                     activated => { input.copy(); }
                 }
                 MenuItem {
-                    title: "Prilepiť";
+                    title: @tr("Prilepiť");
                     activated => { input.paste(); }
                 }
                 MenuItem {
-                    title: "Vybrať všetko";
+                    title: @tr("Vybrať všetko");
                     enabled: root.text != "";
                     activated => { input.select-all(); }
                 }
@@ -1019,13 +1021,13 @@ export component TextField inherits VerticalLayout {
         if root.password : IconButton {
             x: parent.width - self.width - 4px;
             icon: root.revealed ? Icons.eye-off : Icons.eye;
-            label: root.revealed ? "Skryť" : "Zobraziť";
+            label: root.revealed ? @tr("Skryť") : @tr("Zobraziť");
             clicked => { root.revealed = !root.revealed; }
         }
         if root.show-clear : IconButton {
             x: parent.width - self.width - 4px;
             icon: Icons.clear;
-            label: "Vymazať";
+            label: @tr("Vymazať");
             tab-stop: false;
             clicked => {
                 root.text = "";
@@ -1117,7 +1119,7 @@ export component SearchBar inherits Rectangle {
     if root.text != "" : IconButton {
         x: parent.width - self.width - 4px;
         icon: Icons.clear;
-        label: "Vymazať";
+        label: @tr("Vymazať");
         clicked => {
             root.text = "";
             input.focus();
@@ -1293,7 +1295,7 @@ export component Snackbar inherits Rectangle {
                 border-radius: 20px;
                 background: Theme.inverse-on-surface.with-alpha(x-ta.pressed ? State.pressed : x-ta.has-hover ? State.hover : 0);
                 accessible-role: button;
-                accessible-label: "Zavrieť";
+                accessible-label: @tr("Zavrieť");
                 accessible-action-default => { root.dismiss(); }
                 Icon {
                     icon: Icons.close;
@@ -1305,6 +1307,166 @@ export component Snackbar inherits Rectangle {
                     clicked => { root.dismiss(); }
                 }
             }
+        }
+    }
+}
+
+// One button of a connected button group (M3 Expressive): outer corners
+// round, inner corners small, 2px apart. The selected one becomes a full pill
+// with a check; a pressed one rounds out its inner corners.
+component GroupButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> first;
+    in property <bool> last;
+    in property <bool> selected;
+    callback clicked;
+    property <length> outer: self.height / 2;
+    property <length> inner: root.selected || ta.pressed ? self.height / 2 : Shape.small;
+    height: 40px;
+    min-width: row.preferred-width;
+    horizontal-stretch: 1;
+    border-top-left-radius: root.first ? root.outer : root.inner;
+    border-bottom-left-radius: root.first ? root.outer : root.inner;
+    border-top-right-radius: root.last ? root.outer : root.inner;
+    border-bottom-right-radius: root.last ? root.outer : root.inner;
+    animate border-top-left-radius, border-bottom-left-radius, border-top-right-radius, border-bottom-right-radius {
+        duration: Motion.spatial-fast;
+        easing: Easing.spatial-fast;
+    }
+    background: root.selected ? Theme.primary : Theme.secondary-container;
+    animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+    property <color> content: root.selected ? Theme.on-primary : Theme.on-secondary-container;
+    accessible-role: AccessibleRole.radio-button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    Rectangle {
+        border-top-left-radius: parent.border-top-left-radius;
+        border-bottom-left-radius: parent.border-bottom-left-radius;
+        border-top-right-radius: parent.border-top-right-radius;
+        border-bottom-right-radius: parent.border-bottom-right-radius;
+        background: root.content.with-alpha(ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+    }
+    Ripple {
+        // The largest corner keeps it inside the button.
+        border-radius: root.outer;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+        tint: root.content;
+    }
+    row := HorizontalLayout {
+        alignment: center;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        if root.selected : VerticalLayout {
+            alignment: center;
+            Icon {
+                icon: Icons.check;
+                size: 18px;
+                color: root.content;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.content;
+            font-size: Type.label-large;
+            font-weight: Type.medium;
+            vertical-alignment: center;
+        }
+    }
+    if fs.has-focus : FocusRing {
+        radius: root.outer;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// Connected button group for a single choice (theme, color style, language).
+export component ButtonGroup inherits HorizontalLayout {
+    in property <[string]> options;
+    in property <int> selected;
+    in property <string> label;
+    callback select(int);
+    spacing: 2px;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: root.label;
+    for option[i] in root.options : GroupButton {
+        text: option;
+        first: i == 0;
+        last: i == root.options.length - 1;
+        selected: i == root.selected;
+        clicked => { root.select(i); }
+    }
+}
+
+// A seed color choice: a circle that morphs into a rounded square with a
+// check when selected.
+export component Swatch inherits Rectangle {
+    in property <color> tint;
+    in property <bool> selected;
+    in property <string> label;
+    in property <string> icon;
+    callback clicked;
+    width: 48px;
+    height: 48px;
+    accessible-role: AccessibleRole.radio-button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    chip := Rectangle {
+        property <length> d: ta.pressed ? 36px : 40px;
+        animate d { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+        x: (parent.width - self.d) / 2;
+        y: (parent.height - self.d) / 2;
+        width: self.d;
+        height: self.d;
+        border-radius: root.selected ? Shape.medium : self.d / 2;
+        animate border-radius { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+        background: root.tint;
+        border-width: root.selected ? 3px : 0px;
+        border-color: Theme.on-surface;
+        if root.icon != "" && !root.selected : Icon {
+            icon: root.icon;
+            size: 20px;
+            color: Theme.on-surface;
+        }
+        if root.selected : Icon {
+            icon: Icons.check;
+            size: 22px;
+            color: root.tint.to-hsv().value > 0.75 && root.tint.to-hsv().saturation < 0.5 ? #000000 : #ffffff;
+        }
+    }
+    if fs.has-focus : FocusRing {
+        radius: 24px;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
         }
     }
 }

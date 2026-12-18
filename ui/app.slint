@@ -6,16 +6,16 @@
 // Google Sans Flex (SIL OFL 1.1, fonts/OFL.txt), the M3 Expressive brand face.
 import "fonts/GoogleSansFlex.ttf";
 import { ListView, ScrollView, Palette } from "std-widgets.slint";
-import { Theme, Media, State, Type, Shape, Motion, Easing } from "tokens.slint";
+import { Theme, Scheme, Media, State, Type, Shape, Motion, Easing } from "tokens.slint";
 import { Icons } from "icons.slint";
 import { TrackMenu, TrackItem } from "player_menu.slint";
 export { TrackItem }
 import {
     FocusRing, Icon, CircularProgress, LinearProgress, LoadingIndicator, Button, IconButton, Switch,
-    SegmentedButton, TextField, SearchBar, RailItem, Divider, Snackbar, Ripple, ExpressiveSlider, RippleDebug
+    SegmentedButton, ButtonGroup, Swatch, TextField, SearchBar, RailItem, Divider, Snackbar, Ripple, ExpressiveSlider, RippleDebug
 } from "components.slint";
 
-export { Motion, RippleDebug }
+export { Motion, RippleDebug, Theme, Scheme }
 
 export struct Card {
     shelf: int,
@@ -228,8 +228,11 @@ component ShelfStrip inherits Rectangle {
     property <length> card-h: card-w * 1.5;
     property <length> step: card-w + gap;
     property <int> n: shelf.cards.length;
-    property <length> content-w: pad * 2 + n * step - gap;
-    property <length> max-scroll: max(0px, content-w - self.width);
+    // Paging by whole pages, so no item is ever cut at the row's edge.
+    property <length> page: root.cols * root.step;
+    property <int> pages: max(1, ceil(root.n / max(1, root.cols)));
+    property <length> content-w: pad * 2 + root.pages * root.page - gap;
+    property <length> max-scroll: (root.pages - 1) * root.page;
     property <int> first-vis: max(0, floor((-fl.content-x - pad) / step));
     property <int> cursor;
 
@@ -238,11 +241,7 @@ component ShelfStrip inherits Rectangle {
     changed first-vis => { Home.range(root.shelf.id, root.first-vis, root.first-vis + root.cols + 1); }
 
     function show-card(i: int) {
-        if root.pad + i * root.step + fl.content-x < root.pad {
-            fl.content-x = -(i * root.step);
-        } else if root.pad + i * root.step + root.card-w + fl.content-x > root.width - root.pad {
-            fl.content-x = max(-root.max-scroll, -(i * root.step + root.card-w + 2 * root.pad - root.width));
-        }
+        fl.content-x = -floor(i / max(1, root.cols)) * root.page;
     }
     function move-to(i: int) {
         root.cursor = clamp(i, 0, max(0, root.n - 1));
@@ -265,17 +264,17 @@ component ShelfStrip inherits Rectangle {
         }
         if root.max-scroll > 0 : IconButton {
             icon: Icons.left;
-            label: "Predchádzajúce";
+            label: @tr("Predchádzajúce");
             tab-stop: false;
             enabled: fl.content-x < -1px;
-            clicked => { fl.content-x = min(0px, fl.content-x + root.cols * root.step); }
+            clicked => { fl.content-x = min(0px, round((fl.content-x + root.page) / root.page) * root.page); }
         }
         if root.max-scroll > 0 : IconButton {
             icon: Icons.right;
-            label: "Ďalšie";
+            label: @tr("Ďalšie");
             tab-stop: false;
             enabled: -fl.content-x < root.max-scroll - 1px;
-            clicked => { fl.content-x = max(-root.max-scroll, fl.content-x - root.cols * root.step); }
+            clicked => { fl.content-x = max(-root.max-scroll, round((fl.content-x - root.page) / root.page) * root.page); }
         }
     }
     fl := Flickable {
@@ -401,7 +400,7 @@ component HeroBanner inherits Rectangle {
             // The screen's expressive moment: the medium (56px) filled button,
             // whose corners morph squarer on press.
             Button {
-                text: "Pozrieť";
+                text: @tr("Pozrieť");
                 icon: Icons.play;
                 large: true;
                 clicked => { Home.hero-open(); }
@@ -475,7 +474,7 @@ component ContinueCard inherits Rectangle {
             border-radius: 14px;
             background: Theme.tertiary-container;
             next-t := Text {
-                text: "Ďalšia epizóda";
+                text: @tr("Ďalšia epizóda");
                 color: Theme.on-tertiary-container;
                 font-size: Type.label-medium;
                 font-weight: Type.medium;
@@ -554,12 +553,18 @@ component ContinueCard inherits Rectangle {
             }
         }
     }
-    if ta.has-hover && root.full : IconButton {
+    // Stays in the tree while the card is hovered or the button itself is, so
+    // moving onto it does not hide it (which made it flicker).
+    more := IconButton {
+        property <bool> show: root.full && (ta.has-hover || self.hovered || (Home.menu-open && Home.menu-idx == root.idx));
         x: root.width - self.width - 6px;
         y: 6px;
+        opacity: self.show ? 1 : 0;
+        animate opacity { duration: Motion.short4; }
+        visible: self.opacity > 0.01;
         icon: Icons.more;
         media: true;
-        label: "Možnosti";
+        label: @tr("Možnosti");
         tab-stop: false;
         clicked => { root.open-menu(self.absolute-position.x + 8px, self.absolute-position.y + self.height); }
     }
@@ -571,11 +576,13 @@ component ContinueStrip inherits Rectangle {
     in property <length> pad;
     in property <length> gap;
     in property <length> card-w;
+    in property <int> cols;
     property <length> step: root.card-w + root.gap;
     property <int> n: Home.continue-items.length;
-    property <length> content-w: root.pad * 2 + root.n * root.step - root.gap;
-    property <length> max-scroll: max(0px, root.content-w - root.width);
-    property <length> page: max(root.step, floor((root.width - 2 * root.pad) / root.step) * root.step);
+    property <length> page: root.cols * root.step;
+    property <int> pages: max(1, ceil(root.n / max(1, root.cols)));
+    property <length> content-w: root.pad * 2 + root.pages * root.page - root.gap;
+    property <length> max-scroll: (root.pages - 1) * root.page;
     HorizontalLayout {
         x: root.pad;
         y: 0;
@@ -592,17 +599,17 @@ component ContinueStrip inherits Rectangle {
         }
         if root.max-scroll > 0 : IconButton {
             icon: Icons.left;
-            label: "Predchádzajúce";
+            label: @tr("Predchádzajúce");
             tab-stop: false;
             enabled: fl.content-x < -1px;
-            clicked => { fl.content-x = min(0px, fl.content-x + root.page); }
+            clicked => { fl.content-x = min(0px, round((fl.content-x + root.page) / root.page) * root.page); }
         }
         if root.max-scroll > 0 : IconButton {
             icon: Icons.right;
-            label: "Ďalšie";
+            label: @tr("Ďalšie");
             tab-stop: false;
             enabled: -fl.content-x < root.max-scroll - 1px;
-            clicked => { fl.content-x = max(-root.max-scroll, fl.content-x - root.page); }
+            clicked => { fl.content-x = max(-root.max-scroll, round((fl.content-x - root.page) / root.page) * root.page); }
         }
     }
     fl := Flickable {
@@ -674,6 +681,13 @@ component MenuRow inherits Rectangle {
     }
 }
 
+// Small label above a setting's control.
+component SettingLabel inherits Text {
+    color: Theme.on-surface-variant;
+    font-size: Type.label-large;
+    font-weight: Type.medium;
+}
+
 component ShelfRow inherits Rectangle {
     in property <Shelf> shelf;
     in property <length> view-w;
@@ -686,8 +700,9 @@ component ShelfRow inherits Rectangle {
     in property <string> tab;
     callback reveal();
     property <length> hero-h: clamp(view-w * 0.5, 420px, max(420px, view-h * 0.8));
-    // Continue watching: items two poster slots wide.
-    property <length> wide-w: root.card-w * 2 + root.gap;
+    // Continue watching: wide items, a whole number of them per row.
+    property <int> wide-cols: max(2, floor(root.cols / 2));
+    property <length> wide-w: (root.view-w - 2 * root.pad - (root.wide-cols - 1) * root.gap) / root.wide-cols;
     height: shelf.kind == 1 ? hero-h
         : shelf.kind == 2 ? header.preferred-height
         : shelf.kind == 3 ? 52px + 8px + root.wide-w * 9 / 16 + 76px
@@ -722,7 +737,7 @@ component ShelfRow inherits Rectangle {
             alignment: start;
             padding-top: 8px;
             Button {
-                text: "Otvoriť nastavenia";
+                text: @tr("Otvoriť nastavenia");
                 variant: 1;
                 enabled: root.shelf.kind == 2;
                 clicked => { Home.open-settings(); }
@@ -734,6 +749,7 @@ component ShelfRow inherits Rectangle {
         pad: root.pad;
         gap: root.gap;
         card-w: root.wide-w;
+        cols: root.wide-cols;
     }
     if root.shelf.kind == 0 : ShelfStrip {
         shelf: root.shelf;
@@ -753,7 +769,7 @@ component EpisodeRow inherits Rectangle {
     callback focused();
     height: 116px;
     accessible-role: list-item;
-    accessible-label: "Epizóda " + root.data.number + ": " + root.data.title;
+    accessible-label: @tr("Epizóda ") + root.data.number + ": " + root.data.title;
     accessible-item-selectable: true;
     accessible-item-selected: root.data.selected;
     accessible-action-default => { root.clicked(); }
@@ -838,7 +854,7 @@ component EpisodeRow inherits Rectangle {
                     border-radius: 13px;
                     background: Theme.primary;
                     accessible-role: AccessibleRole.text;
-                    accessible-label: "Videné";
+                    accessible-label: @tr("Videné");
                     Icon {
                         icon: Icons.check;
                         size: 18px;
@@ -922,6 +938,8 @@ component EpisodeRow inherits Rectangle {
 component FilterChip inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
+    // A check mark on the selected chip (off for single-choice rows like seasons).
+    in property <bool> check: true;
     callback clicked;
     height: 32px;
     width: row.preferred-width;
@@ -948,10 +966,10 @@ component FilterChip inherits Rectangle {
         tint: root.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
     }
     row := HorizontalLayout {
-        padding-left: root.selected ? 8px : 16px;
+        padding-left: root.selected && root.check ? 8px : 16px;
         padding-right: 16px;
         spacing: 8px;
-        if root.selected : VerticalLayout {
+        if root.selected && root.check : VerticalLayout {
             alignment: center;
             Icon {
                 icon: Icons.check;
@@ -1013,7 +1031,7 @@ component ChipRow inherits Rectangle {
         IconButton {
             x: 0;
             icon: Icons.left;
-            label: "Posunúť doľava";
+            label: @tr("Posunúť doľava");
             tab-stop: false;
             clicked => { fl.content-x = min(0px, fl.content-x + root.width * 0.7); }
         }
@@ -1025,7 +1043,7 @@ component ChipRow inherits Rectangle {
         IconButton {
             x: parent.width - self.width;
             icon: Icons.right;
-            label: "Posunúť doprava";
+            label: @tr("Posunúť doprava");
             tab-stop: false;
             clicked => { fl.content-x = max(-root.overflow, fl.content-x - root.width * 0.7); }
         }
@@ -1222,7 +1240,7 @@ component SeekBar inherits Rectangle {
     callback hover(float);
     height: 32px;
     accessible-role: slider;
-    accessible-label: "Pozícia";
+    accessible-label: @tr("Pozícia");
     accessible-value: Fmt.time(root.position);
     accessible-value-minimum: 0;
     accessible-value-maximum: root.duration;
@@ -1331,7 +1349,7 @@ component RailSearchButton inherits Rectangle {
     animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
     clip: true;
     accessible-role: button;
-    accessible-label: "Hľadať (/)";
+    accessible-label: @tr("Hľadať (/)");
     accessible-action-default => { root.clicked(); }
     forward-focus: fs;
     Rectangle {
@@ -1353,7 +1371,7 @@ component RailSearchButton inherits Rectangle {
     Text {
         x: 52px;
         height: parent.height;
-        text: "Hľadať";
+        text: @tr("Hľadať");
         color: root.content;
         font-size: Type.label-large;
         font-weight: Type.medium;
@@ -1449,7 +1467,7 @@ component QuickRow inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "AbsoluteCinema";
+    title: @tr("AbsoluteCinema");
     default-font-family: "Google Sans Flex";
     preferred-width: 1400px;
     preferred-height: 880px;
@@ -1461,14 +1479,25 @@ export component AppWindow inherits Window {
     // 0 = browse, 1 = details, 2 = player, 3 = settings
     in-out property <int> page: 0;
 
-    // Theme: 0 = dark, 1 = light, 2 = follow the system.
+    // Theme: 0 = dark, 1 = light, 2 = follow the system (the Windows app
+    // theme, read by Rust). Colors come from a seed color; see theme.rs.
     in-out property <int> theme-mode: 0;
-    property <bool> system-dark: true;
-    init => {
-        root.system-dark = Palette.color-scheme == ColorScheme.dark;
-        root.apply-theme();
-    }
+    in-out property <bool> system-dark: true;
+    in-out property <int> scheme-style;
+    in property <color> seed-color: #8b6cff;
+    in property <bool> seed-windows;
+    in property <bool> has-windows-accent;
+    in property <string> seed-text;
+    in property <string> seed-error;
+    in-out property <string> language;
+    callback set-scheme-style(int);
+    callback set-seed(color);
+    callback set-seed-windows();
+    callback set-seed-hex(string);
+    callback set-language(string);
+    init => { root.apply-theme(); }
     changed theme-mode => { root.apply-theme(); }
+    changed system-dark => { root.apply-theme(); }
     function apply-theme() {
         Theme.dark = root.theme-mode == 0 || (root.theme-mode == 2 && root.system-dark);
         Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
@@ -1502,8 +1531,8 @@ export component AppWindow inherits Window {
     property <length> avail: lv.visible-width - 2 * pad;
     property <length> top-inset: root.tab == "search" ? 104px : 0px;
     out property <int> shelf-cols: max(3, floor((avail + gap) / (min-card + gap)));
-    // Carousel: full items plus a narrower masked one peeking at the edge.
-    out property <length> card-w: max(80px, (avail - shelf-cols * gap) / (shelf-cols + 0.4));
+    // Whole items always fill the row exactly; paging moves by full pages.
+    out property <length> card-w: max(80px, (avail - (shelf-cols - 1) * gap) / shelf-cols);
 
     // Details
     in property <string> detail-title;
@@ -1794,7 +1823,7 @@ export component AppWindow inherits Window {
             background: root.rail-expanded ? Theme.surface-container-low : Theme.surface;
             animate background { duration: Motion.effects-default; easing: Easing.effects-default; }
             accessible-role: navigation;
-            accessible-label: "Hlavná navigácia";
+            accessible-label: @tr("Hlavná navigácia");
             VerticalLayout {
                 padding-top: 12px;
                 padding-bottom: 24px;
@@ -1804,7 +1833,7 @@ export component AppWindow inherits Window {
                     IconButton {
                         x: 24px;
                         icon: root.rail-expanded ? Icons.menu-open : Icons.menu;
-                        label: root.rail-expanded ? "Zbaliť navigáciu" : "Rozbaliť navigáciu";
+                        label: root.rail-expanded ? @tr("Zbaliť navigáciu") : @tr("Rozbaliť navigáciu");
                         clicked => { root.set-rail-expanded(!root.rail-expanded); }
                     }
                 }
@@ -1821,7 +1850,7 @@ export component AppWindow inherits Window {
                 RailItem {
                     icon: Icons.home;
                     icon-selected: Icons.home-fill;
-                    text: "Domov";
+                    text: @tr("Domov");
                     expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "home";
                     clicked => { root.select-tab("home"); }
@@ -1829,7 +1858,7 @@ export component AppWindow inherits Window {
                 RailItem {
                     icon: Icons.movie;
                     icon-selected: Icons.movie-fill;
-                    text: "Filmy";
+                    text: @tr("Filmy");
                     expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "movie";
                     clicked => { root.select-tab("movie"); }
@@ -1837,7 +1866,7 @@ export component AppWindow inherits Window {
                 RailItem {
                     icon: Icons.tv;
                     icon-selected: Icons.tv-fill;
-                    text: "Seriály";
+                    text: @tr("Seriály");
                     expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "series";
                     clicked => { root.select-tab("series"); }
@@ -1846,7 +1875,7 @@ export component AppWindow inherits Window {
                 RailItem {
                     icon: Icons.settings;
                     icon-selected: Icons.settings-fill;
-                    text: "Nastavenia";
+                    text: @tr("Nastavenia");
                     expanded: root.rail-expanded;
                     selected: root.page == 3;
                     clicked => { root.open-settings(); }
@@ -1889,7 +1918,7 @@ export component AppWindow inherits Window {
                 y: 24px;
                 width: min(720px, parent.width - 2 * root.pad);
                 visible: root.tab == "search";
-                hint: "Hľadať filmy a seriály";
+                hint: @tr("Hľadať filmy a seriály");
                 text <=> root.search-text;
                 search(t) => { root.search(t); }
             }
@@ -1992,10 +2021,11 @@ export component AppWindow inherits Window {
                         wrap: word-wrap;
                     }
                     if root.detail-is-series && root.seasons.length > 1 : ChipRow {
-                        label: "Série";
+                        label: @tr("Série");
                         fade: Theme.surface;
                         for se[i] in root.seasons : FilterChip {
                             text: se.label;
+                            check: false;
                             selected: i == root.season-index;
                             clicked => { root.select-season(se.number); }
                         }
@@ -2028,7 +2058,7 @@ export component AppWindow inherits Window {
                     border-radius: Shape.large;
                     background: Theme.surface-container-low;
                     accessible-role: complementary;
-                    accessible-label: "Zdroje";
+                    accessible-label: @tr("Zdroje");
                     VerticalLayout {
                         padding: 8px;
                         padding-top: 20px;
@@ -2038,7 +2068,7 @@ export component AppWindow inherits Window {
                             padding-right: 16px;
                             spacing: 4px;
                             Text {
-                                text: "Zdroje";
+                                text: @tr("Zdroje");
                                 color: Theme.on-surface;
                                 font-size: Type.title-large;
                                 font-weight: Type.medium;
@@ -2064,7 +2094,7 @@ export component AppWindow inherits Window {
                             alignment: center;
                             padding-top: 32px;
                             LoadingIndicator {
-                                label: "Hľadajú sa zdroje";
+                                label: @tr("Hľadajú sa zdroje");
                             }
                         }
                         // Empty state with a way forward.
@@ -2076,7 +2106,7 @@ export component AppWindow inherits Window {
                             padding-top: 8px;
                             spacing: 12px;
                             Text {
-                                text: "Zdroje dodávajú addony a pluginy, ktoré si pridáš v Nastaveniach.";
+                                text: @tr("Zdroje dodávajú addony a pluginy, ktoré si pridáš v Nastaveniach.");
                                 color: Theme.on-surface-variant;
                                 font-size: Type.body-medium;
                                 wrap: word-wrap;
@@ -2084,7 +2114,7 @@ export component AppWindow inherits Window {
                             HorizontalLayout {
                                 alignment: start;
                                 Button {
-                                    text: "Pridať zdroje";
+                                    text: @tr("Pridať zdroje");
                                     variant: 1;
                                     clicked => { root.open-settings(); }
                                 }
@@ -2093,9 +2123,9 @@ export component AppWindow inherits Window {
                         // Quality filter: only with streams of more than one quality.
                         if root.streams.length > 0 && root.stream-counts[0] > 0 && root.stream-counts[0] != max(root.stream-counts[1],
                                 max(root.stream-counts[2], max(root.stream-counts[3], root.stream-counts[4]))) : ChipRow {
-                            label: "Kvalita";
+                            label: @tr("Kvalita");
                             fade: Theme.surface-container-low;
-                            for q[i] in ["Všetky", "4K", "1080p", "720p", "Iné"] : FilterChip {
+                            for q[i] in [@tr("Všetky"), "4K", "1080p", "720p", @tr("Iné")] : FilterChip {
                                 visible: i == 0 || root.stream-counts[i] > 0;
                                 width: self.visible ? self.preferred-width : 0px;
                                 text: q + " " + root.stream-counts[i];
@@ -2125,9 +2155,9 @@ export component AppWindow inherits Window {
                             spacing: 8px;
                             TextField {
                                 horizontal-stretch: 1;
-                                label: "Vlastná URL alebo súbor";
+                                label: @tr("Vlastná URL alebo súbor");
                                 leading-icon: Icons.link;
-                                placeholder: "https://… alebo C:\\…";
+                                placeholder: @tr("https://… alebo C:\\…");
                                 container: Theme.surface-container-low;
                                 text <=> root.url-input;
                                 accepted(text) => { root.play-url(text); }
@@ -2136,7 +2166,7 @@ export component AppWindow inherits Window {
                                 alignment: start;
                                 padding-top: 8px;
                                 Button {
-                                    text: "Prehrať";
+                                    text: @tr("Prehrať");
                                     variant: 2;
                                     enabled: root.url-input != "";
                                     clicked => { root.play-url(root.url-input); }
@@ -2150,7 +2180,7 @@ export component AppWindow inherits Window {
                 x: 12px;
                 y: 12px;
                 icon: Icons.back;
-                label: "Späť";
+                label: @tr("Späť");
                 clicked => { root.go-back(); }
             }
         }
@@ -2177,35 +2207,86 @@ export component AppWindow inherits Window {
                     spacing: 12px;
                     alignment: start;
                     Text {
-                        text: "Nastavenia";
+                        text: @tr("Nastavenia");
                         color: Theme.on-surface;
                         font-size: Type.headline-large;
                     }
 
                     SectionHeader {
-                        title: "Vzhľad";
+                        title: @tr("Vzhľad");
                     }
+                    SettingLabel { text: @tr("Téma"); }
                     HorizontalLayout {
                         alignment: start;
-                        SegmentedButton {
-                            label: "Téma";
-                            options: ["Tmavý", "Svetlý", "Podľa systému"];
+                        ButtonGroup {
+                            label: @tr("Téma");
+                            options: [@tr("Tmavá"), @tr("Svetlá"), @tr("Podľa systému")];
                             selected: root.theme-mode;
                             select(i) => { root.set-theme-mode(i); }
                         }
                     }
+                    SettingLabel { text: @tr("Farba"); }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 4px;
+                        for c in [#8b6cff, #4f6bed, #0e9fb5, #2e9d57, #c99a06, #e36b1e, #d8344a, #d63c93] : Swatch {
+                            tint: c;
+                            label: @tr("Farba");
+                            selected: !root.seed-windows && root.seed-color == c;
+                            clicked => { root.set-seed(c); }
+                        }
+                        if root.has-windows-accent : Swatch {
+                            tint: root.seed-windows ? root.seed-color : Theme.surface-container-highest;
+                            icon: Icons.windows;
+                            label: @tr("Farba zvýraznenia Windows");
+                            selected: root.seed-windows;
+                            clicked => { root.set-seed-windows(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        TextField {
+                            width: 260px;
+                            label: @tr("Vlastná farba (#RRGGBB)");
+                            leading-icon: Icons.palette;
+                            text: root.seed-text;
+                            error: root.seed-error;
+                            accepted(text) => { root.set-seed-hex(text); }
+                        }
+                    }
+                    SettingLabel { text: @tr("Štýl farieb"); }
+                    HorizontalLayout {
+                        alignment: start;
+                        ButtonGroup {
+                            label: @tr("Štýl farieb");
+                            options: [@tr("Tónový"), @tr("Živý"), @tr("Expresívny")];
+                            selected: root.scheme-style;
+                            select(i) => { root.set-scheme-style(i); }
+                        }
+                    }
+                    SettingLabel { text: @tr("Jazyk"); }
+                    HorizontalLayout {
+                        alignment: start;
+                        ButtonGroup {
+                            label: @tr("Jazyk");
+                            // Each language in its own name.
+                            options: ["Slovenčina", "English"];
+                            selected: root.language == "en" ? 1 : 0;
+                            select(i) => { root.set-language(i == 1 ? "en" : "sk"); }
+                        }
+                    }
 
                     SectionHeader {
-                        title: "Addony";
-                        hint: "Katalógy, detaily a zdroje cez otvorený Stremio addon protokol.";
+                        title: @tr("Addony");
+                        hint: @tr("Katalógy, detaily a zdroje cez otvorený Stremio addon protokol.");
                     }
                     HorizontalLayout {
                         spacing: 12px;
                         TextField {
                             horizontal-stretch: 1;
-                            label: "URL manifestu addonu";
+                            label: @tr("URL manifestu addonu");
                             leading-icon: Icons.link;
-                            placeholder: "https://…/manifest.json";
+                            placeholder: @tr("https://…/manifest.json");
                             error: root.addon-error;
                             text <=> root.addon-input;
                             accepted(text) => { root.install-addon(text); }
@@ -2214,7 +2295,7 @@ export component AppWindow inherits Window {
                             alignment: start;
                             padding-top: 8px;
                             Button {
-                                text: "Nainštalovať";
+                                text: @tr("Nainštalovať");
                                 variant: 1;
                                 busy: root.addon-busy;
                                 enabled: root.addon-input != "";
@@ -2223,7 +2304,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     if root.addons.length == 0 : Text {
-                        text: "Nie je nainštalovaný žiadny addon. Bez addonu s katalógom zostane Domov prázdny.";
+                        text: @tr("Nie je nainštalovaný žiadny addon. Bez addonu s katalógom zostane Domov prázdny.");
                         color: Theme.on-surface-variant;
                         font-size: Type.body-medium;
                         wrap: word-wrap;
@@ -2251,7 +2332,7 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         alignment: center;
                                         Button {
-                                            text: "Odstrániť";
+                                            text: @tr("Odstrániť");
                                             variant: 3;
                                             danger: true;
                                             clicked => { root.remove-addon(a.idx); }
@@ -2263,16 +2344,16 @@ export component AppWindow inherits Window {
                     }
 
                     SectionHeader {
-                        title: "Pluginy";
-                        hint: "Repozitáre JavaScript scraperov kompatibilné s Nuvio. Každý beží izolovane, s časovým limitom.";
+                        title: @tr("Pluginy");
+                        hint: @tr("Repozitáre JavaScript scraperov kompatibilné s Nuvio. Každý beží izolovane, s časovým limitom.");
                     }
                     HorizontalLayout {
                         spacing: 12px;
                         TextField {
                             horizontal-stretch: 1;
-                            label: "URL repozitára pluginov";
+                            label: @tr("URL repozitára pluginov");
                             leading-icon: Icons.link;
-                            placeholder: "https://…/manifest.json";
+                            placeholder: @tr("https://…/manifest.json");
                             error: root.repo-error;
                             text <=> root.repo-input;
                             accepted(text) => { root.add-repo(text); }
@@ -2281,7 +2362,7 @@ export component AppWindow inherits Window {
                             alignment: start;
                             padding-top: 8px;
                             Button {
-                                text: "Pridať";
+                                text: @tr("Pridať");
                                 variant: 1;
                                 busy: root.repo-busy;
                                 enabled: root.repo-input != "";
@@ -2290,7 +2371,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     if root.repos.length == 0 : Text {
-                        text: "Nie je pridaný žiadny repozitár pluginov.";
+                        text: @tr("Nie je pridaný žiadny repozitár pluginov.");
                         color: Theme.on-surface-variant;
                         font-size: Type.body-medium;
                         wrap: word-wrap;
@@ -2316,7 +2397,7 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     alignment: center;
                                     Button {
-                                        text: "Obnoviť";
+                                        text: @tr("Obnoviť");
                                         variant: 3;
                                         enabled: !root.repo-busy;
                                         clicked => { root.refresh-repo(r.idx); }
@@ -2325,7 +2406,7 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     alignment: center;
                                     Button {
-                                        text: "Odstrániť";
+                                        text: @tr("Odstrániť");
                                         variant: 3;
                                         danger: true;
                                         clicked => { root.remove-repo(r.idx); }
@@ -2358,13 +2439,13 @@ export component AppWindow inherits Window {
                     }
 
                     SectionHeader {
-                        title: "História pozerania";
-                        hint: "Prenes rozpozerané filmy a seriály a videné epizódy z Nuvio alebo zo Stremia. Novšie údaje v tomto počítači sa neprepíšu.";
+                        title: @tr("História pozerania");
+                        hint: @tr("Prenes rozpozerané filmy a seriály a videné epizódy z Nuvio alebo zo Stremia. Novšie údaje v tomto počítači sa neprepíšu.");
                     }
                     HorizontalLayout {
                         alignment: start;
                         Button {
-                            text: "Importovať z Nuvio";
+                            text: @tr("Importovať z Nuvio");
                             variant: 1;
                             enabled: !root.import-busy;
                             clicked => { root.import-nuvio(); }
@@ -2375,13 +2456,13 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         TextField {
                             horizontal-stretch: 1;
-                            label: "E-mail účtu Stremio";
+                            label: @tr("E-mail účtu Stremio");
                             leading-icon: Icons.mail;
                             text <=> root.stremio-email;
                         }
                         TextField {
                             horizontal-stretch: 1;
-                            label: "Heslo";
+                            label: @tr("Heslo");
                             leading-icon: Icons.key;
                             password: true;
                             text <=> root.stremio-password;
@@ -2391,7 +2472,7 @@ export component AppWindow inherits Window {
                             alignment: start;
                             padding-top: 8px;
                             Button {
-                                text: "Importovať zo Stremia";
+                                text: @tr("Importovať zo Stremia");
                                 variant: 1;
                                 enabled: !root.import-busy;
                                 clicked => { root.import-stremio(root.stremio-email, root.stremio-password); }
@@ -2399,7 +2480,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     Text {
-                        text: "Heslo sa použije len na prihlásenie do Stremia a neuloží sa.";
+                        text: @tr("Heslo sa použije len na prihlásenie do Stremia a neuloží sa.");
                         color: Theme.on-surface-variant;
                         font-size: Type.body-small;
                         wrap: word-wrap;
@@ -2413,16 +2494,16 @@ export component AppWindow inherits Window {
                     }
                     Rectangle { height: 16px; }
                     SectionHeader {
-                        title: "TMDB";
-                        hint: "Niektoré pluginy potrebujú vlastný API kľúč (zadarmo na themoviedb.org).";
+                        title: @tr("TMDB");
+                        hint: @tr("Niektoré pluginy potrebujú vlastný API kľúč (zadarmo na themoviedb.org).");
                     }
                     HorizontalLayout {
                         spacing: 12px;
                         TextField {
                             horizontal-stretch: 1;
-                            label: "TMDB API kľúč (v3)";
+                            label: @tr("TMDB API kľúč (v3)");
                             leading-icon: Icons.key;
-                            supporting: "Ukladá sa len v tomto počítači.";
+                            supporting: @tr("Ukladá sa len v tomto počítači.");
                             password: true;
                             text <=> root.tmdb-key;
                             accepted(text) => { root.save-tmdb-key(text); }
@@ -2431,7 +2512,7 @@ export component AppWindow inherits Window {
                             alignment: start;
                             padding-top: 8px;
                             Button {
-                                text: "Uložiť";
+                                text: @tr("Uložiť");
                                 variant: 1;
                                 clicked => { root.save-tmdb-key(root.tmdb-key); }
                             }
@@ -2439,7 +2520,7 @@ export component AppWindow inherits Window {
                     }
                     Rectangle { height: 24px; }
                     Text {
-                        text: "AbsoluteCinema je open-source softvér (GPL-3.0). Neobsahuje žiadny obsah ani zdroje; addony a pluginy si pridávaš sám a zodpovedáš za ich použitie.";
+                        text: @tr("AbsoluteCinema je open-source softvér (GPL-3.0). Neobsahuje žiadny obsah ani zdroje; addony a pluginy si pridávaš sám a zodpovedáš za ich použitie.");
                         color: Theme.on-surface-variant;
                         font-size: Type.body-small;
                         wrap: word-wrap;
@@ -2464,7 +2545,7 @@ export component AppWindow inherits Window {
                 contained: true;
                 container: Media.primary-container;
                 tint: Media.on-primary-container;
-                label: root.loading ? "Načítava sa video" : "Načítava sa vyrovnávacia pamäť";
+                label: root.loading ? @tr("Načítava sa video") : @tr("Načítava sa vyrovnávacia pamäť");
             }
             if root.error != "" : Rectangle {
                 width: min(parent.width - 80px, 560px);
@@ -2493,7 +2574,7 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         alignment: end;
                         Button {
-                            text: "Vybrať iný zdroj";
+                            text: @tr("Vybrať iný zdroj");
                             clicked => { root.player-back(); }
                         }
                     }
@@ -2517,7 +2598,7 @@ export component AppWindow inherits Window {
                     x: 16px;
                     y: 16px;
                     icon: Icons.back;
-                    label: "Späť";
+                    label: @tr("Späť");
                     media: true;
                     clicked => { root.player-back(); }
                 }
@@ -2542,19 +2623,23 @@ export component AppWindow inherits Window {
                     seek(t) => { root.seek-to(t); }
                     hover(t) => { root.seek-hover(t); }
                 }
-                // Volume: an Expressive slider on a panel above the right pill,
-                // shown while the pointer is on the sound button or the panel.
-                // It stays hoverable while fading out, so moving up to it works.
+                // Volume: an Expressive slider on a panel joined to the top of the
+                // right pill, so the two read as one control (2px seam, square
+                // inner corners). Shown while the pointer is on the sound button
+                // or the panel; it stays hoverable while fading out.
                 vol-pop := Rectangle {
                     property <bool> hovered: pop-ta.has-hover || vol.hovered;
                     property <bool> open: root.controls-visible && root.track-menu == 0 && (b-mute.hovered || self.hovered || root.volume-peek);
-                    property <length> lift: self.open ? 0px : 12px;
+                    property <length> lift: self.open ? 0px : 10px;
                     animate lift { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
                     x: right-pill.absolute-position.x - parent.absolute-position.x;
-                    y: seek.y - 8px - self.height + self.lift;
+                    y: right-pill.absolute-position.y - parent.absolute-position.y - 2px - self.height + self.lift;
                     width: right-pill.width;
                     height: 64px;
-                    border-radius: Shape.extra-large;
+                    border-top-left-radius: Shape.extra-large;
+                    border-top-right-radius: Shape.extra-large;
+                    border-bottom-left-radius: 6px;
+                    border-bottom-right-radius: 6px;
                     background: Media.container;
                     opacity: self.open ? 1 : 0;
                     animate opacity { duration: self.open ? Motion.effects-fast : Motion.medium4; easing: Easing.effects-fast; }
@@ -2570,7 +2655,7 @@ export component AppWindow inherits Window {
                         step: 5;
                         active: Media.on-surface;
                         inactive: Media.on-surface.with-alpha(0.32);
-                        label: "Hlasitosť";
+                        label: @tr("Hlasitosť");
                         value-text: Math.round(root.muted ? 0 : root.volume) + " %";
                         changed(v) => { root.set-volume(v); }
                     }
@@ -2589,7 +2674,7 @@ export component AppWindow inherits Window {
                     x: clamp(self.anchor - self.width / 2, 24px, parent.width - 24px - self.width);
                     y: seek.y - 8px - self.height + self.lift;
                     open: root.track-menu != 0 && root.controls-visible;
-                    title: root.track-menu == 1 ? "Zvuková stopa" : "Titulky";
+                    title: root.track-menu == 1 ? @tr("Zvuková stopa") : @tr("Titulky");
                     items: root.track-menu == 1 ? root.audio-tracks : root.sub-tracks;
                     offset: root.track-menu == 2;
                     delay-text: root.sub-delay-text;
@@ -2625,7 +2710,7 @@ export component AppWindow inherits Window {
                             selected: !root.paused;
                             icon: root.paused ? Icons.play : Icons.pause;
                             icon-filled: true;
-                            label: root.paused ? "Prehrať" : "Pozastaviť";
+                            label: root.paused ? @tr("Prehrať") : @tr("Pozastaviť");
                             tip-above: true;
                             clicked => { root.toggle-pause(); }
                         }
@@ -2641,7 +2726,7 @@ export component AppWindow inherits Window {
                                     alignment: center;
                                     b-rew := IconButton {
                                         icon: Icons.replay-10;
-                                        label: "Späť o 10 s";
+                                        label: @tr("Späť o 10 s");
                                         media: true;
                                         tip-above: true;
                                         clicked => { root.seek-relative(-10); }
@@ -2651,7 +2736,7 @@ export component AppWindow inherits Window {
                                     alignment: center;
                                     b-fwd := IconButton {
                                         icon: Icons.forward-10;
-                                        label: "Dopredu o 10 s";
+                                        label: @tr("Dopredu o 10 s");
                                         media: true;
                                         tip-above: true;
                                         clicked => { root.seek-relative(10); }
@@ -2670,12 +2755,18 @@ export component AppWindow inherits Window {
                     }
                     // Right: sound, subtitles, speed and window mode.
                     right-pill := Rectangle {
+                        // Top corners square off while the volume panel sits on it.
+                        property <length> top-r: vol-pop.open ? 6px : self.height / 2;
+                        animate top-r { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
                         x: parent.width - self.width;
                         width: right-row.preferred-width;
-                        border-radius: self.height / 2;
+                        border-top-left-radius: self.top-r;
+                        border-top-right-radius: self.top-r;
+                        border-bottom-left-radius: self.height / 2;
+                        border-bottom-right-radius: self.height / 2;
                         background: Media.container;
                         accessible-role: groupbox;
-                        accessible-label: "Zvuk a zobrazenie";
+                        accessible-label: @tr("Zvuk a zobrazenie");
                         right-row := HorizontalLayout {
                             padding-left: 6px;
                             padding-right: 6px;
@@ -2685,9 +2776,10 @@ export component AppWindow inherits Window {
                                 b-mute := IconButton {
                                     icon: root.muted || root.volume <= 0 ? Icons.volume-off : Icons.volume;
                                     icon-filled: true;
-                                    label: root.muted ? "Zapnúť zvuk (M)" : "Stlmiť (M)";
+                                    label: root.muted ? @tr("Zapnúť zvuk (M)") : @tr("Stlmiť (M)");
                                     media: true;
                                     tip-above: true;
+                                    no-tip: vol-pop.open;
                                     clicked => { root.toggle-mute(); }
                                 }
                             }
@@ -2698,7 +2790,7 @@ export component AppWindow inherits Window {
                                     enabled: root.audio-tracks.length > 1;
                                     selected: root.track-menu == 1;
                                     media: true;
-                                    label: !self.enabled ? "Video má len jednu zvukovú stopu" : "Zvuková stopa (A ďalšia)";
+                                    label: !self.enabled ? @tr("Video má len jednu zvukovú stopu") : @tr("Zvuková stopa (A ďalšia)");
                                     tip-above: true;
                                     clicked => { root.track-menu = root.track-menu == 1 ? 0 : 1; }
                                 }
@@ -2710,7 +2802,7 @@ export component AppWindow inherits Window {
                                     enabled: root.subs-count > 0;
                                     selected: root.subs-on || root.track-menu == 2;
                                     media: true;
-                                    label: !self.enabled ? "Titulky nie sú k dispozícii" : "Titulky (T)";
+                                    label: !self.enabled ? @tr("Titulky nie sú k dispozícii") : @tr("Titulky (T)");
                                     tip-above: true;
                                     clicked => { root.track-menu = root.track-menu == 2 ? 0 : 2; }
                                 }
@@ -2721,7 +2813,7 @@ export component AppWindow inherits Window {
                                     badge: root.speed-text;
                                     media: true;
                                     selected: root.speed-text != "1×";
-                                    label: "Rýchlosť prehrávania: " + root.speed-text;
+                                    label: @tr("Rýchlosť prehrávania: ") + root.speed-text;
                                     tip-above: true;
                                     clicked => { root.cycle-speed(); }
                                 }
@@ -2730,7 +2822,7 @@ export component AppWindow inherits Window {
                                 alignment: center;
                                 b-fs := IconButton {
                                     icon: root.fullscreen ? Icons.windowed : Icons.fullscreen;
-                                    label: root.fullscreen ? "Ukončiť celú obrazovku" : "Celá obrazovka";
+                                    label: root.fullscreen ? @tr("Ukončiť celú obrazovku") : @tr("Celá obrazovka");
                                     media: true;
                                     tip-above: true;
                                     clicked => { root.toggle-fullscreen(); }
@@ -2772,7 +2864,7 @@ export component AppWindow inherits Window {
             animate opacity { duration: Motion.effects-fast; easing: Easing.effects-fast; }
             visible: self.opacity > 0.01;
             accessible-role: groupbox;
-            accessible-label: "Hľadanie";
+            accessible-label: @tr("Hľadanie");
             TouchArea { }
             body := VerticalLayout {
                 alignment: start;
@@ -2781,14 +2873,14 @@ export component AppWindow inherits Window {
                     IconButton {
                         x: 4px;
                         icon: Icons.back;
-                        label: "Zavrieť hľadanie (Esc)";
+                        label: @tr("Zavrieť hľadanie (Esc)");
                         clicked => { root.quick-close(); }
                     }
                     if quick-input.text == "" : Text {
                         x: 60px;
                         width: parent.width - 120px;
                         height: parent.height;
-                        text: "Hľadať filmy a seriály";
+                        text: @tr("Hľadať filmy a seriály");
                         color: Theme.on-surface-variant;
                         font-size: Type.body-large;
                         vertical-alignment: center;
@@ -2819,7 +2911,7 @@ export component AppWindow inherits Window {
                             font-size: Type.body-large;
                             selection-background-color: Theme.primary.with-alpha(0.4);
                             selection-foreground-color: Theme.on-surface;
-                            accessible-label: "Hľadať filmy a seriály";
+                            accessible-label: @tr("Hľadať filmy a seriály");
                             edited => { root.quick-query(self.text); }
                             accepted => {
                                 if root.quick-pick >= 0 {
@@ -2838,7 +2930,7 @@ export component AppWindow inherits Window {
                     if !root.quick-busy && quick-input.text != "" : IconButton {
                         x: parent.width - self.width - 4px;
                         icon: Icons.clear;
-                        label: "Vymazať";
+                        label: @tr("Vymazať");
                         clicked => {
                             quick-input.text = "";
                             root.quick-query("");
@@ -2895,7 +2987,7 @@ export component AppWindow inherits Window {
                                 color: Theme.primary;
                             }
                             Text {
-                                text: "Všetky výsledky pre „" + quick-input.text + "“";
+                                text: @tr("Všetky výsledky pre „") + quick-input.text + "“";
                                 color: Theme.primary;
                                 font-size: Type.label-large;
                                 font-weight: Type.medium;
@@ -2934,7 +3026,7 @@ export component AppWindow inherits Window {
             animate opacity { duration: Motion.effects-fast; easing: Easing.effects-fast; }
             visible: self.opacity > 0.01;
             accessible-role: AccessibleRole.list;
-            accessible-label: "Možnosti";
+            accessible-label: @tr("Možnosti");
             menu-col := VerticalLayout {
                 spacing: 2px;
                 Rectangle {
@@ -2949,17 +3041,17 @@ export component AppWindow inherits Window {
                         spacing: 2px;
                         MenuRow {
                             icon: Icons.play;
-                            text: Home.menu-up-next ? "Prehrať ďalšiu epizódu" : "Pokračovať";
+                            text: Home.menu-up-next ? @tr("Prehrať ďalšiu epizódu") : @tr("Pokračovať");
                             clicked => { Home.continue-action(Home.menu-idx, 0); }
                         }
                         if !Home.menu-up-next : MenuRow {
                             icon: Icons.reset;
-                            text: "Prehrať od začiatku";
+                            text: @tr("Prehrať od začiatku");
                             clicked => { Home.continue-action(Home.menu-idx, 1); }
                         }
                         MenuRow {
                             icon: Icons.info;
-                            text: Home.menu-series ? "Všetky epizódy" : "Zobraziť detail";
+                            text: Home.menu-series ? @tr("Všetky epizódy") : @tr("Zobraziť detail");
                             clicked => { Home.continue-action(Home.menu-idx, 4); }
                         }
                     }
@@ -2976,12 +3068,12 @@ export component AppWindow inherits Window {
                         spacing: 2px;
                         MenuRow {
                             icon: Icons.check;
-                            text: Home.menu-series ? "Označiť epizódu ako videnú" : "Označiť ako videné";
+                            text: Home.menu-series ? @tr("Označiť epizódu ako videnú") : @tr("Označiť ako videné");
                             clicked => { Home.continue-action(Home.menu-idx, 2); }
                         }
                         MenuRow {
                             icon: Icons.close;
-                            text: "Odstrániť z Pokračovať";
+                            text: @tr("Odstrániť z Pokračovať");
                             danger: true;
                             clicked => { Home.continue-action(Home.menu-idx, 3); }
                         }
@@ -3021,7 +3113,7 @@ export component AppWindow inherits Window {
             border-radius: Shape.small;
             background: #000000c4;
             hud := Text {
-                text: root.perf-text == "" ? "meriam…" : root.perf-text;
+                text: root.perf-text == "" ? @tr("meriam…") : root.perf-text;
                 color: #7dffa8;
                 font-family: "Consolas";
                 font-size: 12px;

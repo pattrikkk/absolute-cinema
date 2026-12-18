@@ -46,13 +46,13 @@ fn subtitle(e: &Entry) -> String {
     let code = episode_code(e);
     if e.up_next {
         return match code {
-            Some(c) => format!("Ďalšia epizóda · {c}"),
-            None => "Ďalšia epizóda".into(),
+            Some(c) => crate::i18n::tf("Ďalšia epizóda · {}", &[&c]),
+            None => crate::i18n::t("Ďalšia epizóda").into(),
         };
     }
     let left = if e.duration > 0.0 {
         let m = ((e.duration - e.position).max(0.0) / 60.0).round() as i64;
-        if m >= 60 { format!("zostáva {} h {} min", m / 60, m % 60) } else { format!("zostáva {m} min") }
+        if m >= 60 { crate::i18n::tf("zostáva {} h {} min", &[&(m / 60), &(m % 60)]) } else { crate::i18n::tf("zostáva {} min", &[&m]) }
     } else {
         String::new()
     };
@@ -141,7 +141,7 @@ fn act(idx: i32, action: i32) {
         ACT_REMOVE => {
             history::remove(&e.meta_id);
             refresh();
-            crate::settings_page::snack_undo_continue(e.clone(), format!("{} odstránené z Pokračovať.", e.name));
+            crate::settings_page::snack_undo_continue(e.clone(), crate::i18n::tf("{} odstránené z Pokračovať.", &[&e.name]));
         }
         _ => {}
     }
@@ -153,7 +153,7 @@ fn mark_watched(e: Entry) {
     if e.kind != "series" {
         history::finish(&e, None);
         refresh();
-        crate::settings_page::snack(format!("{} je označené ako videné.", e.name), "");
+        crate::settings_page::snack(crate::i18n::tf("{} je označené ako videné.", &[&e.name]), "");
         return;
     }
     let addons = store::snapshot().addons;
@@ -166,7 +166,7 @@ fn mark_watched(e: Entry) {
             history::finish(&e, next);
             refresh();
             crate::details::refresh_progress();
-            crate::settings_page::snack(format!("{}{code} je označené ako videné.", e.name), "");
+            crate::settings_page::snack(crate::i18n::tf("{}{} je označené ako videné.", &[&e.name, &code]), "");
         });
     });
 }

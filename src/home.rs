@@ -82,8 +82,12 @@ pub fn current_tab() -> String {
     HOME.with(|h| h.borrow().tab.clone())
 }
 
-fn type_label(kind: &str) -> &'static str {
-    if kind == "series" { "seriály" } else { "filmy" }
+pub fn current_search() -> String {
+    HOME.with(|h| h.borrow().search.clone())
+}
+
+fn type_label(kind: &str) -> String {
+    crate::i18n::t(if kind == "series" { "seriály" } else { "filmy" })
 }
 
 fn genre_adjective(genre: &str) -> Option<&'static str> {
@@ -117,9 +121,9 @@ fn catalog_title(c: &CatalogDef, many_addons: bool) -> String {
     let t = type_label(&c.kind);
     let known = c.addon_url.contains("cinemeta");
     let title = match (known, c.id.as_str()) {
-        (true, "top") => format!("Populárne {t}"),
-        (true, "imdbRating") => format!("Najlepšie hodnotené {t}"),
-        (true, "year") => format!("Nové {t}"),
+        (true, "top") => crate::i18n::tf("Populárne {}", &[&t]),
+        (true, "imdbRating") => crate::i18n::tf("Najlepšie hodnotené {}", &[&t]),
+        (true, "year") => crate::i18n::tf("Nové {}", &[&t]),
         _ => format!("{} · {t}", if c.name.is_empty() { &c.id } else { &c.name }),
     };
     if many_addons && !known { format!("{title} — {}", c.addon_name) } else { title }
@@ -127,7 +131,7 @@ fn catalog_title(c: &CatalogDef, many_addons: bool) -> String {
 
 fn genre_title(genre: &str, kind: &str) -> String {
     match genre_adjective(genre) {
-        Some(adj) => format!("{adj} {}", type_label(kind)),
+        Some(adj) => format!("{} {}", crate::i18n::t(adj), type_label(kind)),
         None => format!("{genre} · {}", type_label(kind)),
     }
 }
@@ -147,7 +151,7 @@ fn row_defs(tab: &str, search: &str) -> Vec<RowDef> {
     let mut rows = Vec::new();
     if tab == "search" {
         for c in catalogs.iter().filter(|c| c.supports_search && c.required.iter().all(|r| r == "search")) {
-            let title = if many { format!("{} — {}", cap(type_label(&c.kind)), c.addon_name) } else { cap(type_label(&c.kind)) };
+            let title = if many { format!("{} — {}", cap(&type_label(&c.kind)), c.addon_name) } else { cap(&type_label(&c.kind)) };
             rows.push(def(c, title, vec![("search", search.to_string())]));
         }
         return rows;
@@ -202,8 +206,8 @@ pub fn show(tab: &str, search: &str) {
     let defs = if tab == "search" && search.trim().is_empty() { vec![] } else { row_defs(&tab, search.trim()) };
     let header = match tab.as_str() {
         "search" if search.trim().is_empty() => Some(String::new()),
-        "search" => Some(format!("Výsledky pre „{}“", search.trim())),
-        _ if defs.is_empty() => Some("Žiadne katalógy".to_string()),
+        "search" => Some(crate::i18n::tf("Výsledky pre „{}“", &[&search.trim()])),
+        _ if defs.is_empty() => Some(crate::i18n::t("Žiadne katalógy")),
         _ => None,
     };
     let generation = HOME.with(|h| {
@@ -262,11 +266,11 @@ pub fn show(tab: &str, search: &str) {
         home.set_hero_backdrop(slint::Image::default());
         home.set_header(header.clone().unwrap_or_default().into());
         home.set_status(if header.is_some() && tab != "search" {
-            "Nainštaluj addon s katalógom v Nastaveniach.".into()
+            crate::i18n::t("Nainštaluj addon s katalógom v Nastaveniach.").into()
         } else if tab == "search" && search.trim().is_empty() {
-            "Zadaj názov filmu alebo seriálu a stlač Enter.".into()
+            crate::i18n::t("Zadaj názov filmu alebo seriálu a stlač Enter.").into()
         } else if tab == "search" {
-            "Hľadám…".into()
+            crate::i18n::t("Hľadám…").into()
         } else {
             "".into()
         });
@@ -389,9 +393,9 @@ fn on_page(row_id: i32, generation: u64, result: Result<Vec<Meta>, String>) {
         if h.pending == 0 {
             let total: usize = h.rows.iter().map(|r| r.items.len()).sum();
             status = Some(if h.tab == "search" {
-                if total == 0 { "Nič sa nenašlo.".to_string() } else { format!("{total} titulov") }
+                if total == 0 { crate::i18n::t("Nič sa nenašlo.") } else { crate::i18n::tf("{} titulov", &[&total]) }
             } else if total == 0 {
-                "Katalógy sa nepodarilo načítať. Skontroluj pripojenie.".to_string()
+                crate::i18n::t("Katalógy sa nepodarilo načítať. Skontroluj pripojenie.")
             } else {
                 String::new()
             });
@@ -526,7 +530,7 @@ fn continue_shelf() -> Shelf {
     Shelf {
         id: CONTINUE_ID,
         kind: KIND_CONTINUE,
-        title: "Pokračovať v pozeraní".into(),
+        title: crate::i18n::t("Pokračovať v pozeraní").into(),
         cards: Default::default(),
         loading: false,
     }

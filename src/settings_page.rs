@@ -34,7 +34,6 @@ thread_local! {
 }
 
 pub fn install(ui: &crate::AppWindow) {
-    ui.set_theme_mode(store::get().theme_mode.clamp(0, 2));
     ui.set_rail_expanded(store::get().rail_expanded);
     ui.on_set_rail_expanded(|expanded| {
         store::update(|s| s.rail_expanded = expanded);
@@ -42,10 +41,6 @@ pub fn install(ui: &crate::AppWindow) {
     });
     ui.on_open_settings(open);
     ui.global::<crate::Home>().on_open_settings(open);
-    ui.on_set_theme_mode(|mode| {
-        store::update(|s| s.theme_mode = mode);
-        with_ui(|ui| ui.set_theme_mode(mode));
-    });
     ui.on_install_addon(|url| install_addon(url.to_string()));
     // Lists on screen come from this window's copy of the settings; match by
     // URL, since update() re-reads the file and another window may have
@@ -61,7 +56,7 @@ pub fn install(ui: &crate::AppWindow) {
         if let Some((i, addon)) = removed {
             let name = addon.name();
             set_undo(Removed::Addon(i, addon));
-            snack(format!("Addon {name} bol odstránený."), "Späť");
+            snack(crate::i18n::tf("Addon {} bol odstránený.", &[&name]), "Späť");
             changed();
         }
         refresh();
@@ -85,7 +80,7 @@ pub fn install(ui: &crate::AppWindow) {
             // The plugin code stays on disk until the undo window closes.
             let name = repo.name.clone();
             set_undo(Removed::Repo(i, repo));
-            snack(format!("Repozitár {name} bol odstránený."), "Späť");
+            snack(crate::i18n::tf("Repozitár {} bol odstránený.", &[&name]), "Späť");
             changed();
         }
         refresh();
@@ -102,7 +97,7 @@ pub fn install(ui: &crate::AppWindow) {
     });
     ui.on_save_tmdb_key(|key| {
         store::update(|s| s.tmdb_api_key = key.trim().to_string());
-        snack("TMDB kľúč bol uložený.".into(), "");
+        snack(crate::i18n::t("TMDB kľúč bol uložený.").into(), "");
         changed();
     });
     ui.on_snack_action_clicked(undo);
@@ -119,7 +114,7 @@ pub fn install(ui: &crate::AppWindow) {
     ui.on_import_stremio(|email, password| {
         let (email, password) = (email.trim().to_string(), password.to_string());
         if email.is_empty() || password.is_empty() {
-            with_ui(|ui| ui.set_import_status("Zadaj e-mail a heslo k účtu Stremio.".into()));
+            with_ui(|ui| ui.set_import_status(crate::i18n::t("Zadaj e-mail a heslo k účtu Stremio.").into()));
             return;
         }
         with_ui(|ui| {
@@ -163,7 +158,7 @@ fn changed() {
 pub fn snack(text: String, action: &str) {
     with_ui(|ui| {
         ui.set_snack_text(text.into());
-        ui.set_snack_action(action.into());
+        ui.set_snack_action(crate::i18n::t(action).into());
         ui.set_snack_serial(ui.get_snack_serial().wrapping_add(1));
     });
 }
@@ -279,12 +274,12 @@ fn install_addon(input: String) {
                         None => s.addons.push(addon),
                     });
                     with_ui(|ui| ui.set_addon_input("".into()));
-                    snack(format!("Addon {name} je nainštalovaný."), "");
+                    snack(crate::i18n::tf("Addon {} je nainštalovaný.", &[&name]), "");
                     changed();
                     refresh();
                 }
                 Err(e) => with_ui(|ui| {
-                    ui.set_addon_error(format!("Addon sa nepodarilo nainštalovať: {e}. Skontroluj URL a pripojenie.").into())
+                    ui.set_addon_error(crate::i18n::tf("Addon sa nepodarilo nainštalovať: {}. Skontroluj URL a pripojenie.", &[&e]).into())
                 }),
             }
         });
@@ -306,7 +301,7 @@ fn add_repo(input: String, replace: Option<usize>) {
             with_ui(|ui| ui.set_repo_busy(false));
             match result {
                 Ok(repo) => {
-                    let msg = format!("Repozitár {}: {} pluginov pripravených.", repo.name, repo.scrapers.len());
+                    let msg = crate::i18n::tf("Repozitár {}: {} pluginov pripravených.", &[&repo.name, &repo.scrapers.len()]);
                     store::update(|s| match s.plugin_repos.iter().position(|r| r.url == repo.url) {
                         Some(i) => s.plugin_repos[i] = repo,
                         None => s.plugin_repos.push(repo),
@@ -319,8 +314,8 @@ fn add_repo(input: String, replace: Option<usize>) {
                     refresh();
                 }
                 Err(e) => {
-                    let what = if replace.is_some() { "obnoviť" } else { "pridať" };
-                    with_ui(|ui| ui.set_repo_error(format!("Repozitár sa nepodarilo {what}: {e}").into()));
+                    let what = crate::i18n::t(if replace.is_some() { "obnoviť" } else { "pridať" });
+                    with_ui(|ui| ui.set_repo_error(crate::i18n::tf("Repozitár sa nepodarilo {}: {}", &[&what, &e]).into()));
                 }
             }
         });
@@ -333,7 +328,7 @@ fn imported(from: &str, result: Result<(usize, usize), String>) {
         Ok((titles, watched)) => {
             crate::continue_watching::refresh();
             crate::details::refresh_progress();
-            format!("Import z {from} hotový: {titles} rozpozeraných titulov, {watched} videných videí.")
+            crate::i18n::tf("Import z {} hotový: {} rozpozeraných titulov, {} videných videí.", &[&from, &titles, &watched])
         }
         Err(e) => e,
     };
