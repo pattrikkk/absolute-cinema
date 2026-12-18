@@ -53,6 +53,8 @@ struct State {
     duration: f64,
     shown_second: i64,
     volume: f64,
+    /// Playback speed (0 until mpv reports it; treated as 1).
+    speed: f64,
     fullscreen: bool,
     /// Subtitles to attach once the current file has loaded.
     pending_subs: Vec<(String, String)>,
@@ -294,6 +296,29 @@ fn wire_callbacks(ui: &AppWindow) {
         show_controls();
     });
     ui.on_set_volume(|v| set_volume(v as f64));
+    ui.on_toggle_mute(|| {
+        if let Some(p) = ready_player() {
+            let _ = p.command(&["cycle", "mute"]);
+        }
+        show_controls();
+    });
+    ui.on_cycle_speed(|| {
+        const SPEEDS: [f64; 6] = [1.0, 1.25, 1.5, 2.0, 0.5, 0.75];
+        let cur = STATE.with(|s| s.borrow().speed);
+        let cur = if cur == 0.0 { 1.0 } else { cur };
+        let i = SPEEDS.iter().position(|v| (v - cur).abs() < 0.01).map_or(0, |i| (i + 1) % SPEEDS.len());
+        if let Some(p) = ready_player() {
+            p.set_property("speed", &SPEEDS[i].to_string());
+        }
+        show_controls();
+    });
+    // Cycles off -> each subtitle track -> off.
+    ui.on_toggle_subs(|| {
+        if let Some(p) = ready_player() {
+            let _ = p.command(&["cycle", "sub"]);
+        }
+        show_controls();
+    });
     ui.on_volume_step(|d| {
         let v = STATE.with(|s| s.borrow().volume) + d as f64;
         set_volume(v);
@@ -379,6 +404,9 @@ pub fn play(stream: addons::Stream, title: String) {
 }
 
 fn player_back() {
+    if smoke() {
+        eprintln!("[smoke] player_back");
+    }
     if let Some(p) = ready_player() {
         let _ = p.command(&["stop"]);
     }
@@ -466,6 +494,13 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             STATE.with(|s| s.borrow_mut().volume = v);
             with_ui(|ui| ui.set_volume(v as f32));
         }
+        Muted(m) => with_ui(|ui| ui.set_muted(m)),
+        Speed(v) => {
+            STATE.with(|s| s.borrow_mut().speed = v);
+            with_ui(|ui| ui.set_speed_text(speed_text(v).into()));
+        }
+        SubId(id) => with_ui(|ui| ui.set_subs_on(id != "no" && id != "false")),
+        SubCount(n) => with_ui(|ui| ui.set_subs_count(n as i32)),
         HwDec(name) => perf::set_hwdec(name),
         Dropped(n) => perf::set_dropped(n),
         Loading => with_ui(|ui| {
@@ -539,6 +574,13 @@ fn run_smoke_test() {
     });
 }
 
+/// "1×", "1,25×": Slovak decimal comma.
+fn speed_text(v: f64) -> String {
+    let s = format!("{v:.2}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    format!("{}×", s.replace('.', ","))
+}
+
 fn fmt_time(t: f64) -> String {
     let t = t.max(0.0) as u64;
     let (h, m, s) = (t / 3600, (t / 60) % 60, t % 60);
@@ -550,5 +592,24 @@ fn time_text(pos: f64, duration: f64) -> String {
         format!("{} / {}", fmt_time(pos), fmt_time(duration))
     } else {
         fmt_time(pos)
+    }
+}
+
+#[cfg(test)]
+mod player_text_test {
+    #[test]
+    fn speed_uses_decimal_comma() {
+        assert_eq!(super::speed_text(1.0), "1×");
+        assert_eq!(super::speed_text(1.25), "1,25×");
+        assert_eq!(super::speed_text(1.5), "1,5×");
+        assert_eq!(super::speed_text(0.75), "0,75×");
+    }
+
+    #[test]
+    fn counts_only_subtitle_tracks() {
+        let json = r#"[{"id":1,"type":"video"},{"id":1,"type":"audio"},{"id":1,"type":"sub"},{"id":2,"type":"sub"}]"#;
+        assert_eq!(crate::mpv::count_subs(json), 2);
+        assert_eq!(crate::mpv::count_subs("[]"), 0);
+        assert_eq!(crate::mpv::count_subs("garbage"), 0);
     }
 }

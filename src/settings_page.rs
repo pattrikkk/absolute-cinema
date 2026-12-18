@@ -28,6 +28,11 @@ thread_local! {
 
 pub fn install(ui: &crate::AppWindow) {
     ui.set_theme_mode(store::get().theme_mode.clamp(0, 2));
+    ui.set_rail_expanded(store::get().rail_expanded);
+    ui.on_set_rail_expanded(|expanded| {
+        store::update(|s| s.rail_expanded = expanded);
+        with_ui(|ui| ui.set_rail_expanded(expanded));
+    });
     ui.on_open_settings(open);
     ui.global::<crate::Home>().on_open_settings(open);
     ui.on_set_theme_mode(|mode| {

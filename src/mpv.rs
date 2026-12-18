@@ -188,6 +188,12 @@ pub enum PlayerEvent {
     Paused(bool),
     Buffering(bool),
     Volume(f64),
+    Muted(bool),
+    Speed(f64),
+    /// Selected subtitle track id, or "no".
+    SubId(String),
+    /// Number of subtitle tracks in the file (embedded and added).
+    SubCount(usize),
     HwDec(String),
     Dropped(i64),
     Loading,
@@ -254,7 +260,7 @@ impl Player {
         if rc < 0 {
             return Err(format!("mpv_initialize: {}", api.error(rc)));
         }
-        let observed: [(&str, c_int); 7] = [
+        let observed: [(&str, c_int); 11] = [
             ("time-pos", FORMAT_DOUBLE),
             ("duration", FORMAT_DOUBLE),
             ("pause", FORMAT_FLAG),
@@ -262,6 +268,11 @@ impl Player {
             ("volume", FORMAT_DOUBLE),
             ("hwdec-current", FORMAT_STRING),
             ("frame-drop-count", FORMAT_INT64),
+            ("mute", FORMAT_FLAG),
+            ("speed", FORMAT_DOUBLE),
+            ("sid", FORMAT_STRING),
+            // Node properties come as JSON when observed as strings.
+            ("track-list", FORMAT_STRING),
         ];
         for (i, (name, fmt)) in observed.iter().enumerate() {
             let c = CString::new(*name).unwrap();
@@ -329,6 +340,9 @@ fn event_loop(api: &'static Api, handle: Handle, quit: &AtomicBool, emit: impl F
             EVENT_FILE_LOADED => emit(PlayerEvent::Loaded),
             EVENT_END_FILE => {
                 let end = unsafe { &*(ev.data as *const EventEndFile) };
+                if crate::smoke() {
+                    eprintln!("[mpv] end-file reason {} error {}", end.reason, end.error);
+                }
                 if end.reason == END_FILE_REASON_ERROR {
                     emit(PlayerEvent::Error(api.error(end.error)));
                 }
@@ -344,6 +358,13 @@ fn event_loop(api: &'static Api, handle: Handle, quit: &AtomicBool, emit: impl F
     }
 }
 
+/// Counts subtitle tracks in mpv's `track-list` (JSON array of tracks).
+pub fn count_subs(json: &str) -> usize {
+    serde_json::from_str::<Vec<serde_json::Value>>(json)
+        .map(|tracks| tracks.iter().filter(|t| t["type"] == "sub").count())
+        .unwrap_or(0)
+}
+
 unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
     let name = unsafe { CStr::from_ptr(p.name) }.to_str().ok()?;
     if p.data.is_null() {
@@ -352,6 +373,8 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
             "time-pos" => Some(PlayerEvent::TimePos(0.0)),
             "duration" => Some(PlayerEvent::Duration(0.0)),
             "hwdec-current" => Some(PlayerEvent::HwDec(String::new())),
+            "sid" => Some(PlayerEvent::SubId("no".into())),
+            "track-list" => Some(PlayerEvent::SubCount(0)),
             _ => None,
         };
     }
@@ -365,6 +388,16 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
             ("pause", FORMAT_FLAG) => Some(PlayerEvent::Paused(flag())),
             ("paused-for-cache", FORMAT_FLAG) => Some(PlayerEvent::Buffering(flag())),
             ("frame-drop-count", FORMAT_INT64) => Some(PlayerEvent::Dropped(*(p.data as *const i64))),
+            ("mute", FORMAT_FLAG) => Some(PlayerEvent::Muted(flag())),
+            ("speed", FORMAT_DOUBLE) => Some(PlayerEvent::Speed(double())),
+            ("sid", FORMAT_STRING) => {
+                let s = *(p.data as *const *const c_char);
+                Some(PlayerEvent::SubId(CStr::from_ptr(s).to_string_lossy().into_owned()))
+            }
+            ("track-list", FORMAT_STRING) => {
+                let s = *(p.data as *const *const c_char);
+                Some(PlayerEvent::SubCount(count_subs(&CStr::from_ptr(s).to_string_lossy())))
+            }
             ("hwdec-current", FORMAT_STRING) => {
                 let s = *(p.data as *const *const c_char);
                 Some(PlayerEvent::HwDec(CStr::from_ptr(s).to_string_lossy().into_owned()))

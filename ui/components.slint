@@ -389,7 +389,8 @@ export component Button inherits Rectangle {
     if fs.has-focus : FocusRing { radius: root.border-radius; }
 }
 
-// Icon button: standard (0), filled tonal (1) or filled (2). `label` is the
+// Icon button: standard (0), filled tonal (1), filled (2) or inverse (3, the
+// light high-emphasis button on the dark player). `label` is the
 // accessible name and the tooltip. The touch target is at least 48px.
 // Expressive: the round shape morphs squarer while pressed, `selected` keeps
 // it square (toggle state; the icon and name change too, never shape alone),
@@ -406,21 +407,28 @@ export component IconButton inherits Rectangle {
     in property <bool> tip-above;
     in property <bool> selected;
     in property <bool> wide;
+    // Container width when it differs from the height (0 = automatic).
+    in property <length> box-width;
+    // Short text: drawn instead of the icon, or as a small badge inside it.
+    in property <string> badge;
     // False for buttons that duplicate a keyboard interaction (e.g. row arrows).
     in property <bool> tab-stop: true;
     out property <bool> hovered: ta.has-hover;
     callback clicked;
 
-    property <color> content: !root.enabled ? Theme.on-surface.with-alpha(State.disabled-content)
-        : root.media ? (root.variant == 2 ? Media.on-primary : Media.on-surface)
+    property <color> content: !root.enabled ? (root.media ? Media.on-surface : Theme.on-surface).with-alpha(State.disabled-content)
+        : root.media ? (root.variant == 2 ? Media.on-primary : root.variant == 3 ? Media.inverse-on-surface
+            : root.variant == 0 && root.selected ? Media.primary : Media.on-surface)
         : root.variant == 2 ? Theme.on-primary
-        : root.variant == 1 ? Theme.on-secondary-container : Theme.on-surface-variant;
+        : root.variant == 3 ? Theme.inverse-on-surface
+        : root.variant == 1 ? Theme.on-secondary-container
+        : root.selected ? Theme.primary : Theme.on-surface-variant;
     property <color> container: root.variant == 0 ? transparent
-        : root.media ? (root.variant == 2 ? Media.primary : Media.container)
-        : root.variant == 2 ? Theme.primary : Theme.secondary-container;
+        : root.media ? (root.variant == 2 ? Media.primary : root.variant == 3 ? Media.inverse-surface : Media.container)
+        : root.variant == 2 ? Theme.primary : root.variant == 3 ? Theme.inverse-surface : Theme.secondary-container;
     property <bool> tip;
 
-    property <length> box-w: root.wide ? root.size * 9 / 7 : root.size;
+    property <length> box-w: root.box-width > 0 ? root.box-width : root.wide ? root.size * 9 / 7 : root.size;
     width: max(48px, root.box-w);
     height: max(48px, root.size);
     accessible-role: button;
@@ -442,11 +450,19 @@ export component IconButton inherits Rectangle {
                 !root.enabled ? 0 : ta.pressed ? State.pressed : ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
             animate background { duration: Motion.short2; }
         }
-        Icon {
+        if root.icon != "" : Icon {
             icon: root.icon;
             filled: root.icon-filled;
             color: root.content;
             size: root.icon-size;
+        }
+        if root.badge != "" : Text {
+            y: (parent.height - self.height) / 2 + (root.icon != "" ? 0.5px : 0px);
+            text: root.badge;
+            color: root.content;
+            font-size: root.icon != "" ? 7.5px : Type.label-large;
+            font-weight: root.icon != "" ? Type.emphasized : Type.medium;
+            accessible-role: none;
         }
         if fs.has-focus : FocusRing { radius: circle.border-radius; }
     }
@@ -881,15 +897,18 @@ export component SearchBar inherits Rectangle {
     }
 }
 
-// Navigation rail destination. The active indicator stretches out from the
-// icon with the fast spatial spring when the destination becomes selected.
+// Navigation rail destination (M3 Expressive rail). Collapsed: a 56x32
+// indicator with the label below. Expanded: a full-width 56px pill with the
+// icon and label side by side. The item morphs between the two with the
+// default spatial spring; the selection indicator stretches out from the icon.
 export component RailItem inherits Rectangle {
     in property <string> icon;
     in property <string> text;
     in property <bool> selected;
+    in property <bool> expanded;
     callback clicked;
-    width: 80px;
-    height: 64px;
+    height: root.expanded ? 56px : 64px;
+    animate height { duration: Motion.spatial-default; easing: Easing.spatial-default; }
     accessible-role: tab;
     accessible-label: root.text;
     accessible-item-selectable: true;
@@ -898,13 +917,14 @@ export component RailItem inherits Rectangle {
     forward-focus: fs;
 
     indicator := Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: 4px;
-        width: 56px;
-        height: 32px;
-        border-radius: 16px;
+        x: root.expanded ? 12px : (parent.width - 56px) / 2;
+        y: root.expanded ? 0px : 4px;
+        width: root.expanded ? parent.width - 24px : 56px;
+        height: root.expanded ? 56px : 32px;
+        border-radius: self.height / 2;
+        animate x, y, width, height { duration: Motion.spatial-default; easing: Easing.spatial-default; }
         Rectangle {
-            x: (parent.width - self.width) / 2;
+            x: root.expanded ? 0px : (parent.width - self.width) / 2;
             width: root.selected ? parent.width : 24px;
             border-radius: parent.border-radius;
             background: Theme.secondary-container.with-alpha(root.selected ? 1 : 0);
@@ -917,10 +937,26 @@ export component RailItem inherits Rectangle {
                 ta.pressed ? State.pressed : ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
         }
         Icon {
+            x: root.expanded ? 16px : (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
             icon: root.icon;
             color: root.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
         }
-        if fs.has-focus : FocusRing { radius: 16px; }
+        Text {
+            x: 52px;
+            width: max(0px, parent.width - 68px);
+            height: parent.height;
+            text: root.text;
+            color: root.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+            font-size: Type.label-large;
+            font-weight: root.selected ? Type.emphasized : Type.medium;
+            vertical-alignment: center;
+            overflow: elide;
+            opacity: root.expanded ? 1 : 0;
+            animate opacity { duration: Motion.effects-default; easing: Easing.effects-default; }
+            accessible-role: none;
+        }
+        if fs.has-focus : FocusRing { radius: indicator.border-radius; }
     }
     Text {
         y: 40px;
@@ -930,6 +966,8 @@ export component RailItem inherits Rectangle {
         font-size: Type.label-medium;
         font-weight: root.selected ? Type.emphasized : Type.medium;
         horizontal-alignment: center;
+        opacity: root.expanded ? 0 : 1;
+        animate opacity { duration: Motion.effects-fast; easing: Easing.effects-fast; }
         accessible-role: none;
     }
     ta := TouchArea {

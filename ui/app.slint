@@ -754,7 +754,7 @@ component SeekBar inherits Rectangle {
         width: max(0px, root.width * root.frac - 6px);
         height: root.hovered ? 6px : 4px;
         border-radius: self.height / 2;
-        background: Media.primary;
+        background: Media.on-surface;
     }
     Rectangle {
         x: root.width * root.frac - 2px;
@@ -762,7 +762,7 @@ component SeekBar inherits Rectangle {
         width: 4px;
         height: root.hovered ? 24px : 16px;
         border-radius: 2px;
-        background: Media.primary;
+        background: Media.on-surface;
         animate height { duration: Motion.short2; }
     }
     // Value indicator (plain tooltip).
@@ -865,7 +865,11 @@ export component AppWindow inherits Window {
         Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    property <length> rail-w: root.page == 2 ? 0px : 80px;
+    // Navigation rail: collapsed 96px, expanded 240px; hidden on the player.
+    in-out property <bool> rail-expanded;
+    property <length> rail-open: root.rail-expanded ? 240px : 96px;
+    animate rail-open { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+    property <length> rail-w: root.page == 2 ? 0px : root.rail-open;
 
     // Browse
     in property <[Shelf]> shelves;
@@ -926,10 +930,14 @@ export component AppWindow inherits Window {
     in property <bool> loading;
     in property <string> error;
     in property <float> volume: 100;
+    in property <bool> muted;
+    in property <string> speed-text: "1×";
+    in property <bool> subs-on;
+    in property <int> subs-count;
     in property <bool> fullscreen;
     in-out property <bool> controls-visible: true;
     out property <bool> controls-hovered: seek.hovered || vol.hovered || b-back.hovered || b-play.hovered
-        || b-rew.hovered || b-fwd.hovered || b-fs.hovered;
+        || b-rew.hovered || b-fwd.hovered || b-fs.hovered || b-mute.hovered || b-cc.hovered || b-speed.hovered;
 
     // Diagnostics (F3)
     in-out property <bool> perf-visible;
@@ -958,6 +966,10 @@ export component AppWindow inherits Window {
     callback seek-relative(float);
     callback set-volume(float);
     callback volume-step(float);
+    callback toggle-mute();
+    callback cycle-speed();
+    callback toggle-subs();
+    callback set-rail-expanded(bool);
     callback toggle-fullscreen();
     callback escape-pressed();
     callback player-back();
@@ -1034,6 +1046,14 @@ export component AppWindow inherits Window {
                     root.volume-step(-5);
                     return accept;
                 }
+                if event.text == "m" {
+                    root.toggle-mute();
+                    return accept;
+                }
+                if event.text == "c" && root.subs-count > 0 {
+                    root.toggle-subs();
+                    return accept;
+                }
                 if event.text == "f" || event.text == Key.F11 {
                     root.toggle-fullscreen();
                     return accept;
@@ -1056,37 +1076,69 @@ export component AppWindow inherits Window {
         }
 
         // ------------------------------------------------------- Navigation rail
+        // M3 Expressive navigation rail: the menu button expands it to show
+        // labels beside the icons (and collapses it again); the choice is kept.
         if root.page != 2 : Rectangle {
             x: 0;
             width: root.rail-w;
-            background: Theme.surface-container-low;
+            clip: true;
+            background: root.rail-expanded ? Theme.surface-container-low : Theme.surface;
+            animate background { duration: Motion.effects-default; easing: Easing.effects-default; }
             accessible-role: navigation;
             accessible-label: "Hlavná navigácia";
             VerticalLayout {
-                padding-top: 24px;
+                padding-top: 12px;
                 padding-bottom: 24px;
-                spacing: 12px;
+                spacing: 4px;
+                Rectangle {
+                    height: 56px;
+                    IconButton {
+                        x: 24px;
+                        icon: root.rail-expanded ? Icons.menu-open : Icons.menu;
+                        label: root.rail-expanded ? "Zbaliť navigáciu" : "Rozbaliť navigáciu";
+                        clicked => { root.set-rail-expanded(!root.rail-expanded); }
+                    }
+                    Text {
+                        x: 80px;
+                        width: max(0px, parent.width - 96px);
+                        height: parent.height;
+                        text: "AbsoluteCinema";
+                        color: Theme.on-surface;
+                        font-size: Type.title-medium;
+                        font-weight: Type.emphasized;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        opacity: root.rail-expanded ? 1 : 0;
+                        animate opacity { duration: Motion.effects-default; easing: Easing.effects-default; }
+                        accessible-role: none;
+                    }
+                }
+                Rectangle { height: 8px; }
                 RailItem {
                     icon: Icons.home;
                     text: "Domov";
+                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "home";
                     clicked => { root.select-tab("home"); }
                 }
                 RailItem {
                     icon: Icons.movie;
                     text: "Filmy";
+                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "movie";
                     clicked => { root.select-tab("movie"); }
                 }
                 RailItem {
                     icon: Icons.tv;
                     text: "Seriály";
+                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "series";
                     clicked => { root.select-tab("series"); }
                 }
                 RailItem {
                     icon: Icons.search;
                     text: "Hľadať";
+                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "search";
                     clicked => { root.select-tab("search"); }
                 }
@@ -1094,6 +1146,7 @@ export component AppWindow inherits Window {
                 RailItem {
                     icon: Icons.settings;
                     text: "Nastavenia";
+                    expanded: root.rail-expanded;
                     selected: root.page == 3;
                     clicked => { root.open-settings(); }
                 }
@@ -1674,8 +1727,8 @@ export component AppWindow inherits Window {
                     background: @linear-gradient(180deg, Media.scrim.with-alpha(0.7) 0%, Media.scrim.with-alpha(0) 100%);
                 }
                 Rectangle {
-                    y: parent.height - 196px;
-                    height: 196px;
+                    y: parent.height - 220px;
+                    height: 220px;
                     background: @linear-gradient(0deg, Media.scrim.with-alpha(0.85) 0%, Media.scrim.with-alpha(0) 100%);
                 }
                 b-back := IconButton {
@@ -1697,109 +1750,152 @@ export component AppWindow inherits Window {
                     overflow: elide;
                 }
                 seek := SeekBar {
-                    x: 28px;
-                    y: parent.height - 124px;
-                    width: parent.width - 56px;
+                    x: 24px;
+                    y: parent.height - 84px - 12px - self.height;
+                    width: parent.width - 48px;
                     position: root.position;
                     duration: root.duration;
                     seek(t) => { root.seek-to(t); }
                 }
-                // Left: volume and time.
-                HorizontalLayout {
-                    x: 20px;
-                    y: parent.height - 88px;
-                    height: 72px;
-                    spacing: 4px;
-                    VerticalLayout {
-                        alignment: center;
-                        Icon {
-                            icon: Icons.volume;
-                            filled: true;
-                            color: Media.on-surface;
+                // Bottom bar: groups of controls on pill-shaped containers.
+                // Left: play/pause (the light, wide high-emphasis button; round
+                // when paused, squarer while playing), then skip and time.
+                bottom := Rectangle {
+                    property <length> slide: root.controls-visible ? 0px : 16px;
+                    animate slide { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+                    x: 24px;
+                    y: parent.height - 84px + self.slide;
+                    width: parent.width - 48px;
+                    height: 60px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        b-play := IconButton {
+                            size: 60px;
+                            box-width: 136px;
+                            variant: 3;
+                            media: true;
+                            selected: !root.paused;
+                            icon: root.paused ? Icons.play : Icons.pause;
+                            icon-filled: true;
+                            label: root.paused ? "Prehrať" : "Pozastaviť";
+                            tip-above: true;
+                            clicked => { root.toggle-pause(); }
                         }
-                    }
-                    Rectangle { width: 4px; }
-                    VerticalLayout {
-                        alignment: center;
-                        vol := VolumeBar {
-                            volume: root.volume;
-                            set-volume(v) => { root.set-volume(v); }
-                        }
-                    }
-                    Rectangle { width: 16px; }
-                    Text {
-                        text: root.time-text;
-                        color: Media.on-surface;
-                        font-size: Type.label-large;
-                        font-weight: Type.medium;
-                        vertical-alignment: center;
-                    }
-                }
-                // Center: transport controls in an Expressive floating toolbar.
-                // The play button is the wide variant and turns from round
-                // (paused) to square (playing); its icon and name change too.
-                transport := Rectangle {
-                    property <length> rest-y: parent.height - 88px;
-                    x: (parent.width - self.width) / 2;
-                    y: root.controls-visible ? self.rest-y : self.rest-y + 16px;
-                    animate y { duration: Motion.spatial-default; easing: Easing.spatial-default; }
-                    width: tb.preferred-width;
-                    height: 72px;
-                    border-radius: self.height / 2;
-                    background: Media.container;
-                    accessible-role: groupbox;
-                    accessible-label: "Prehrávanie";
-                    tb := HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 4px;
-                        alignment: center;
-                        VerticalLayout {
-                            alignment: center;
-                            b-rew := IconButton {
-                                icon: Icons.rewind;
-                                label: "Späť o 10 s";
-                                media: true;
-                                tip-above: true;
-                                clicked => { root.seek-relative(-10); }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            b-play := IconButton {
-                                size: 56px;
-                                wide: true;
-                                variant: 2;
-                                media: true;
-                                selected: !root.paused;
-                                icon: root.paused ? Icons.play : Icons.pause;
-                                icon-filled: true;
-                                label: root.paused ? "Prehrať" : "Pozastaviť";
-                                tip-above: true;
-                                clicked => { root.toggle-pause(); }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            b-fwd := IconButton {
-                                icon: Icons.forward;
-                                label: "Dopredu o 10 s";
-                                media: true;
-                                tip-above: true;
-                                clicked => { root.seek-relative(10); }
+                        Rectangle {
+                            width: skip-row.preferred-width;
+                            border-radius: self.height / 2;
+                            background: Media.container;
+                            skip-row := HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 20px;
+                                spacing: 0px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    b-rew := IconButton {
+                                        icon: Icons.replay;
+                                        badge: "10";
+                                        label: "Späť o 10 s";
+                                        media: true;
+                                        tip-above: true;
+                                        clicked => { root.seek-relative(-10); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    b-fwd := IconButton {
+                                        icon: Icons.forward-arc;
+                                        badge: "10";
+                                        label: "Dopredu o 10 s";
+                                        media: true;
+                                        tip-above: true;
+                                        clicked => { root.seek-relative(10); }
+                                    }
+                                }
+                                Rectangle { width: 10px; }
+                                Text {
+                                    text: root.time-text;
+                                    color: Media.on-surface;
+                                    font-size: Type.title-small;
+                                    font-weight: Type.medium;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                     }
-                }
-                // Right: window mode.
-                b-fs := IconButton {
-                    x: parent.width - self.width - 20px;
-                    y: parent.height - 88px + (72px - self.height) / 2;
-                    icon: root.fullscreen ? Icons.windowed : Icons.fullscreen;
-                    label: root.fullscreen ? "Ukončiť celú obrazovku" : "Celá obrazovka";
-                    media: true;
-                    tip-above: true;
-                    clicked => { root.toggle-fullscreen(); }
+                    // Right: sound, subtitles, speed and window mode.
+                    Rectangle {
+                        x: parent.width - self.width;
+                        width: right-row.preferred-width;
+                        border-radius: self.height / 2;
+                        background: Media.container;
+                        accessible-role: groupbox;
+                        accessible-label: "Zvuk a zobrazenie";
+                        right-row := HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            spacing: 0px;
+                            VerticalLayout {
+                                alignment: center;
+                                b-mute := IconButton {
+                                    icon: root.muted || root.volume <= 0 ? Icons.volume-off : Icons.volume;
+                                    icon-filled: true;
+                                    label: root.muted ? "Zapnúť zvuk (M)" : "Stlmiť (M)";
+                                    media: true;
+                                    tip-above: true;
+                                    clicked => { root.toggle-mute(); }
+                                }
+                            }
+                            // The volume slider slides out while the pointer is on the sound controls.
+                            Rectangle {
+                                property <bool> open: b-mute.hovered || vol.hovered;
+                                width: self.open ? 104px : 0px;
+                                animate width { duration: Motion.spatial-fast; easing: Easing.standard; }
+                                clip: true;
+                                vol := VolumeBar {
+                                    x: 4px;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 92px;
+                                    volume: root.muted ? 0 : root.volume;
+                                    set-volume(v) => { root.set-volume(v); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                b-cc := IconButton {
+                                    icon: Icons.subtitles;
+                                    enabled: root.subs-count > 0;
+                                    selected: root.subs-on;
+                                    media: true;
+                                    label: root.subs-count == 0 ? "Titulky nie sú k dispozícii"
+                                        : root.subs-on ? (root.subs-count > 1 ? "Ďalšie titulky (C)" : "Vypnúť titulky (C)") : "Zapnúť titulky (C)";
+                                    tip-above: true;
+                                    clicked => { root.toggle-subs(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                b-speed := IconButton {
+                                    badge: root.speed-text;
+                                    media: true;
+                                    selected: root.speed-text != "1×";
+                                    label: "Rýchlosť prehrávania: " + root.speed-text;
+                                    tip-above: true;
+                                    clicked => { root.cycle-speed(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                b-fs := IconButton {
+                                    icon: root.fullscreen ? Icons.windowed : Icons.fullscreen;
+                                    label: root.fullscreen ? "Ukončiť celú obrazovku" : "Celá obrazovka";
+                                    media: true;
+                                    tip-above: true;
+                                    clicked => { root.toggle-fullscreen(); }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

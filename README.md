@@ -64,11 +64,17 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
 
 - **Farby:** tmavá aj svetlá schéma („tonal spot“ zo semienka #8b6cff). Každá dvojica popredia
   a pozadia má kontrast aspoň 4,5 : 1. Prehrávač je vždy tmavý, lebo leží na videu.
-- **Kde je Expressive:** hlavná akcia na Domove (veľké tlačidlo, ktorého rohy sa pri stlačení
-  zhranatia), prehrávač (plávajúci toolbar; široké play/pause tlačidlo je pri pauze okrúhle
-  a pri prehrávaní hranaté, mení sa aj ikona a názov), indikátor v navigácii, ktorý sa pri
-  výbere roztiahne, prechod na detail s pružinovým pohybom a morfujúci `LoadingIndicator`
-  pri čakaní bez obsahu.
+- **Kde je Expressive:**
+  - **Domov:** hlavná akcia je veľké tlačidlo, ktorého rohy sa pri stlačení zhranatia.
+  - **Navigačná lišta:** M3 Expressive navigation rail, zbalená má 96 px. Tlačidlo menu ju
+    s pružinovým pohybom rozbalí na 240 px s ikonou a textom vedľa seba a stav sa uloží.
+    Indikátor vybranej položky sa roztiahne od ikony.
+  - **Prehrávač:** pod tenkým posuvníkom sú ovládacie prvky v pilulkách. Vľavo je široké
+    svetlé play/pause tlačidlo (pri pauze okrúhle, pri prehrávaní hranatejšie, mení sa aj
+    ikona a názov), ±10 s a čas. Vpravo je zvuk (posuvník hlasitosti sa vysunie pri prejdení
+    myšou), titulky, rýchlosť a celá obrazovka.
+  - **Prechody a načítavanie:** prechod na detail s pružinovým pohybom a morfujúci
+    `LoadingIndicator` pri čakaní bez obsahu.
 - **Kde je pokojné:** nastavenia, zoznamy epizód a zdrojov, polia a snackbar. Zostávajú pri
   štandardnom M3 a krátkych prechodoch, ako odporúča Expressive „intensity budget“.
 - **Pohyb:** pružinové krivky z M3 Expressive motion scheme (`spatial-*` pre polohu, veľkosť
@@ -94,8 +100,10 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
 
 ## Ovládanie prehrávača
 
-Medzerník / K: pauza · ←/→: ±10 s · ↑/↓: hlasitosť · F alebo F11: celá obrazovka ·
-Esc: ukončiť celú obrazovku / späť · dvojklik: celá obrazovka · F3: HUD.
+Medzerník / K: pauza · ←/→: ±10 s · ↑/↓: hlasitosť · M: stlmiť · C: titulky (prepína
+vypnuté → každá stopa → vypnuté) · F alebo F11: celá obrazovka · Esc: ukončiť celú obrazovku /
+späť · dvojklik: celá obrazovka · F3: HUD. Tlačidlo rýchlosti prepína 1× → 1,25× → 1,5× → 2× →
+0,5× → 0,75×.
 
 ## Výkon (smoke test, Windows, viditeľné okno)
 
