@@ -77,9 +77,25 @@ fn worker(queue: &Queue, deliver: &Deliver, cache: &std::path::Path) {
     }
 }
 
+/// `job.url` may list several candidates, one per line: the first that
+/// loads wins. A `file:` candidate is a local file (read fresh, not cached).
 fn load(job: &Job, cache: &std::path::Path) -> Result<Pixels, String> {
-    let bytes = fetch_cached(&job.url, cache)?;
-    let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.into_rgb8();
+    let mut err = String::from("no URL");
+    for url in job.url.lines().filter(|u| !u.is_empty()) {
+        let bytes = match url.strip_prefix("file:") {
+            Some(path) => std::fs::read(path).map_err(|e| e.to_string()),
+            None => fetch_cached(url, cache),
+        };
+        match bytes.and_then(|b| decode(job, &b)) {
+            Ok(px) => return Ok(px),
+            Err(e) => err = e,
+        }
+    }
+    Err(err)
+}
+
+fn decode(job: &Job, bytes: &[u8]) -> Result<Pixels, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?.into_rgb8();
     let rgb = cover_resize(&img, job.width.max(1), job.height.max(1));
     Ok(SharedPixelBuffer::clone_from_slice(rgb.as_raw(), rgb.width(), rgb.height()))
 }

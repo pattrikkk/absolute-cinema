@@ -115,7 +115,7 @@ impl Stats {
         if text == self.last_text {
             return None;
         }
-        if crate::smoke() {
+        if crate::smoke() || std::env::var_os("ACINEMA_MEMLOG").is_some() {
             eprintln!("[perf] {}", text.replace('\n', " | "));
         }
         self.last_text = text.clone();

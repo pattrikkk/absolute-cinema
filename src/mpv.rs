@@ -201,8 +201,9 @@ pub enum PlayerEvent {
     SubId(String),
     /// Audio and subtitle tracks of the file (embedded and added).
     Tracks(crate::tracks::Tracks),
-    /// Bytes held in the demuxer cache.
-    CacheBytes(u64),
+    /// The read-ahead cache: bytes held, seconds ahead, whether it reached
+    /// the end of the file.
+    Cache { bytes: u64, secs: f64, eof: bool },
     HwDec(String),
     Dropped(i64),
     Loading,
@@ -238,6 +239,9 @@ impl Player {
             events: std::sync::Mutex::new(None),
         };
         let shader_cache = crate::images::cache_root().join("shaders").to_string_lossy().into_owned();
+        let stream_cache = crate::images::cache_root().join("stream");
+        let _ = std::fs::create_dir_all(&stream_cache);
+        let stream_cache = stream_cache.to_string_lossy().into_owned();
         let options = [
             ("vo", "libmpv"),
             ("hwdec", "auto-safe"),
@@ -250,10 +254,14 @@ impl Player {
             ("idle", "yes"),
             ("keep-open", "yes"),
             ("cache", "yes"),
-            // Read-ahead cache. 48 MiB is ~20 s of a 4K remux at 18 Mbps; the old
-            // 96+32 MiB let RAM climb to ~600 MB on 4K streams.
-            ("demuxer-max-bytes", "48MiB"),
-            ("demuxer-max-back-bytes", "12MiB"),
+            // The read-ahead cache lives in a temporary file (deleted at once,
+            // so nothing is left behind), not in RAM: measured on a 4K stream
+            // it keeps ~55 MB out of the working set, and the buffer can be
+            // bigger than before (~1 min of 4K ahead, ~15 s behind).
+            ("cache-on-disk", "yes"),
+            ("demuxer-cache-dir", &stream_cache),
+            ("demuxer-max-bytes", "160MiB"),
+            ("demuxer-max-back-bytes", "40MiB"),
             ("gpu-shader-cache-dir", &shader_cache),
             ("network-timeout", "20"),
             ("sub-auto", "fuzzy"),
@@ -414,7 +422,11 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
             ("demuxer-cache-state", FORMAT_STRING) => {
                 let s = CStr::from_ptr(*(p.data as *const *const c_char)).to_string_lossy();
                 let v: serde_json::Value = serde_json::from_str(&s).ok()?;
-                Some(PlayerEvent::CacheBytes(v["total-bytes"].as_u64().unwrap_or(0)))
+                Some(PlayerEvent::Cache {
+                    bytes: v["total-bytes"].as_u64().unwrap_or(0),
+                    secs: v["cache-duration"].as_f64().unwrap_or(0.0),
+                    eof: v["eof"].as_bool().unwrap_or(false),
+                })
             }
             ("track-list", FORMAT_STRING) => {
                 let s = *(p.data as *const *const c_char);

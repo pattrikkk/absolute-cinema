@@ -84,12 +84,23 @@ pub fn refresh() {
         s.generation
     });
     for (i, e) in entries.iter().enumerate() {
-        let url = if !e.thumbnail.is_empty() && e.up_next {
-            Some(e.thumbnail.clone())
-        } else {
-            e.background.clone().or_else(|| (!e.thumbnail.is_empty()).then(|| e.thumbnail.clone())).or_else(|| e.poster.clone())
-        };
-        if let Some(url) = url {
+        // Best first: the frame where it was left, the episode's still, the
+        // title's backdrop, its poster. The loader takes the first that loads.
+        let mut urls = Vec::new();
+        let frame = frame_path(&e.video_id);
+        if !e.up_next && frame.exists() {
+            urls.push(format!("file:{}", frame.display()));
+        }
+        urls.push(e.thumbnail.clone());
+        // Imported history has no episode still; Cinemeta's are at a fixed
+        // address for IMDb ids.
+        if let (true, Some(season), Some(episode)) = (e.meta_id.starts_with("tt"), e.season, e.episode) {
+            urls.push(format!("https://episodes.metahub.space/{}/{season}/{episode}/w780.jpg", e.meta_id));
+        }
+        urls.extend(e.background.clone());
+        urls.extend(e.poster.clone());
+        let url = urls.into_iter().filter(|u| !u.is_empty()).collect::<Vec<_>>().join("\n");
+        if !url.is_empty() {
             loader().request(images::Job {
                 key: crate::image_key(crate::IMG_CONTINUE, i as u32, 0),
                 url,
@@ -100,6 +111,26 @@ pub fn refresh() {
         }
     }
     crate::home::sync_continue(!empty);
+}
+
+/// Where the frame the video was left at is kept.
+pub fn frame_path(video_id: &str) -> std::path::PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    video_id.hash(&mut h);
+    images::cache_root().join("frames").join(format!("{:016x}.jpg", h.finish()))
+}
+
+/// Scales a full-size screenshot down to the size the row and the
+/// transition need (keeps the 16:9 frame, ~60 kB).
+pub fn shrink_frame(path: &std::path::Path) -> bool {
+    let Ok(img) = image::open(path) else { return false };
+    let small = img.resize(1280, 720, image::imageops::FilterType::Triangle).into_rgb8();
+    let tmp = path.with_extension("tmp.jpg");
+    if small.save(&tmp).is_err() {
+        return false;
+    }
+    std::fs::rename(&tmp, path).is_ok()
 }
 
 pub fn on_image(idx: u32, generation: u64, image: slint::Image) {
@@ -131,11 +162,16 @@ fn act(idx: i32, action: i32) {
     let Some(e) = S.with(|s| s.borrow().entries.get(idx as usize).cloned()) else { return };
     with_ui(|ui| ui.global::<Home>().set_menu_open(false));
     match action {
+        ACT_RESUME if can_play_directly(&e) => play_directly(e),
         ACT_RESUME => crate::details::open_at(meta_of(&e), Some(e.video_id.clone())),
         ACT_DETAILS => crate::details::open_at(meta_of(&e), None),
         ACT_RESTART => {
             history::forget_position(&e.video_id);
-            crate::details::open_at(meta_of(&e), Some(e.video_id.clone()));
+            if can_play_directly(&e) {
+                play_directly(e);
+            } else {
+                crate::details::open_at(meta_of(&e), Some(e.video_id.clone()));
+            }
         }
         ACT_WATCHED => mark_watched(e),
         ACT_REMOVE => {
@@ -147,6 +183,39 @@ fn act(idx: i32, action: i32) {
     }
 }
 
+fn can_play_directly(e: &Entry) -> bool {
+    !e.up_next && e.stream.as_ref().is_some_and(|s| !s.url.is_empty())
+}
+
+/// Starts the stream it was played from, at the saved position: the card's
+/// frame grows to fill the window and the video takes over from it. If the
+/// stream no longer plays (links expire), the title's page opens instead.
+fn play_directly(e: Entry) {
+    let Some(stream) = e.stream.clone() else { return };
+    let frame = frame_path(&e.video_id);
+    with_ui(|ui| {
+        let home = ui.global::<Home>();
+        // The full-size frame (sharper than the card's) when there is one.
+        if let Ok(img) = image::open(&frame) {
+            let img = img.into_rgb8();
+            let px = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(img.as_raw(), img.width(), img.height());
+            home.set_zoom_image(slint::Image::from_rgb8(px));
+        }
+        home.set_zoom_hold(true);
+        home.set_zoom_open(true);
+    });
+    let mut title = e.name.clone();
+    if let Some(code) = episode_code(&e) {
+        title = format!("{title} · {code}");
+        if !e.episode_title.is_empty() {
+            title = format!("{title} · {}", e.episode_title);
+        }
+    }
+    crate::set_resume_fallback(Some((meta_of(&e), e.video_id.clone())));
+    crate::set_playing(Some(Entry { stream: None, ..e }));
+    crate::play(stream, title);
+}
+
 /// Marks the video watched; for a series the next episode takes its place,
 /// which needs the episode list, so that is fetched first.
 fn mark_watched(e: Entry) {
@@ -156,6 +225,12 @@ fn mark_watched(e: Entry) {
         crate::settings_page::snack(crate::i18n::tf("{} je označené ako videné.", &[&e.name]), "");
         return;
     }
+    finish_series(e, true);
+}
+
+/// Marks an episode watched and puts the next one (fetched first) in its
+/// place; `announce` shows a snackbar when done.
+pub fn finish_series(e: Entry, announce: bool) {
     let addons = store::snapshot().addons;
     std::thread::spawn(move || {
         let next = crate::addons::detail(&addons, &e.kind, &e.meta_id)
@@ -166,7 +241,9 @@ fn mark_watched(e: Entry) {
             history::finish(&e, next);
             refresh();
             crate::details::refresh_progress();
-            crate::settings_page::snack(crate::i18n::tf("{}{} je označené ako videné.", &[&e.name, &code]), "");
+            if announce {
+                crate::settings_page::snack(crate::i18n::tf("{}{} je označené ako videné.", &[&e.name, &code]), "");
+            }
         });
     });
 }

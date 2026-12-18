@@ -49,6 +49,9 @@ pub struct Entry {
     /// The next episode after a finished one; not started yet.
     #[serde(default)]
     pub up_next: bool,
+    /// The stream it was played from, so "Continue" can start it directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<crate::addons::Stream>,
 }
 
 impl Entry {
@@ -165,7 +168,7 @@ pub fn finish(entry: &Entry, next: Option<Entry>) {
         h.entries.retain(|x| x.meta_id != entry.meta_id);
         if let Some(n) = next {
             if !h.watched.contains(&n.video_id) {
-                upsert(h, Entry { up_next: true, position: 0.0, duration: 0.0, updated: now_ms(), ..n });
+                upsert(h, Entry { up_next: true, position: 0.0, duration: 0.0, updated: now_ms(), stream: None, ..n });
             }
         }
     });
@@ -369,6 +372,7 @@ pub fn from_nuvio(progress: &BTreeMap<String, String>, watched: &BTreeMap<String
                 duration,
                 updated: num(e, "lastUpdatedEpochMs") as u64,
                 up_next: false,
+                stream: None,
             });
         }
     }
@@ -479,6 +483,7 @@ pub fn from_stremio(items: &[Value]) -> (Vec<Entry>, Vec<String>) {
             duration,
             updated: iso_ms(&s(state, "lastWatched")).max(iso_ms(&s(it, "_mtime"))),
             up_next: false,
+            stream: None,
         });
     }
     (entries, seen)

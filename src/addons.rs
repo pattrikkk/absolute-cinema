@@ -291,7 +291,7 @@ pub fn detail(addons: &[Addon], kind: &str, id: &str) -> Result<Detail, String> 
 
 // -------------------------------------------------------------------- Streams
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stream {
     pub source: String,
     pub title: String,

@@ -78,6 +78,13 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
     (indikátor, medzera, dráha), časom do konca a značkou „Ďalšia epizóda“. Pravý klik alebo ⋮
     otvorí Expressive menu v dvoch skupinách: pokračovať / od začiatku / detail a označiť
     ako videné / odstrániť (so Späť).
+  - **Snímka, kde si skončil:** pri odchode z prehrávača sa uloží snímka videa z tej chvíle
+    (1280 × 720 JPEG v cache) a karta ju ukazuje. Bez nej karta ukáže obrázok epizódy
+    (aj pri importovanej histórii, cez Cinemeta), potom pozadie titulu a plagát.
+  - **Pokračovanie jedným klikom:** história si pamätá stream, z ktorého sa pozeralo (adresa,
+    hlavičky, titulky; len lokálne v `history.json`). Klik na kartu ho spustí rovno na
+    uloženej pozícii: snímka z karty sa pružne zväčší cez celé okno a keď video beží, plynulo
+    zmizne. Ak stream už nefunguje (odkazy expirujú), otvorí sa detail na tej epizóde.
   - **Hľadanie:** tlačidlo v lište, `/` alebo Ctrl+K otvorí panel s poľom, ktorý sa
     s pružinou rozšíri o výsledky už počas písania (plagát, názov, rok, typ; zo všetkých
     katalógov s hľadaním). Šípky vyberajú, Enter otvorí výber alebo celú stránku výsledkov.
@@ -153,6 +160,8 @@ seriáli sa do „Pokračovať“ dostane ďalšia epizóda.
 |---|---|
 | `ACINEMA_LIBMPV` | Cesta k `libmpv-2.dll` (inak sa hľadá vedľa `AbsoluteCinema.exe`) |
 | `ACINEMA_HUD` | Zapne výkonový HUD hneď po štarte |
+| `ACINEMA_MEMLOG` | Vypisuje text HUD-u (FPS, pamäť, pás náhľadov) do konzoly (meranie) |
+| `ACINEMA_BACK_AT` | Po zadaných sekundách odíde z prehrávača ako tlačidlo späť (test) |
 | `ACINEMA_SMOKE` | Automatický test: posúva domovskú obrazovku, otvorí titul, prehrá ukážku, pretáča, loguje výkon a záseky, skončí |
 | `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `continue` otvorí prvú položku „Pokračovať“, `menu` jej menu, `lang-menu` menu jazyka, `import-nuvio` spustí import; `play:<url>` rovno prehrá adresu (pre vývoj) |
 | `ACINEMA_THEME` | `light` alebo `dark`: vynúti tému bez uloženia (pre vývoj) |
@@ -184,15 +193,28 @@ späť · dvojklik: celá obrazovka · F3: HUD. Tlačidlo rýchlosti prepína 1�
 
 Prvá snímka ~0,75 s po štarte (s teplou cache). Posúvanie domovskej obrazovky bez zásekov
 (najdlhšia snímka 5 – 11 ms), video zamknuté na frekvenciu displeja (62 FPS), render UI + videa
-~1 ms na snímku. RAM ~150 – 200 MB pri prehliadaní, ~300 – 350 MB počas 1080p videa.
-Vyrovnávacia pamäť mpv je 48 MB dopredu a 12 MB dozadu (predtým 96 + 32 MB, pri 4K
-streamoch RAM rástla k ~600 MB). Hardvérové dekódovanie ostáva `d3d11va-copy`: režimy bez
-kopírovania s OpenGL vykresľovaním nefungujú a mpv by prešlo na softvér.
+~1 ms na snímku. Pamäť (pracovná množina, HUD F3 ju rozpisuje): ~210 MB pri prehliadaní, ~410 MB počas
+1080p a ~470 – 520 MB počas 4K videa. Dekódované obrázky v UI sú len 6 – 10 MB; väčšinu
+pri videu tvorí reťazec dekódovania a vykresľovania (snímky skopírované z GPU, textúry
+ovládača OpenGL), čo sa voľbami mpv (`fbo-format`, menej vlákien či rámcov dekódera,
+rýchlejšie škálovanie) merateľne nezmenšilo. Vyrovnávacia pamäť streamu je v dočasnom
+súbore na disku (`cache-on-disk`, súbor sa hneď zmaže), nie v RAM: 160 MB dopredu (~1 min
+4K) a 40 MB dozadu, v RAM z nej ostáva pár MB. Hardvérové dekódovanie ostáva
+`d3d11va-copy`: režimy bez kopírovania s OpenGL vykresľovaním nefungujú.
 
-Náhľad na posuvníku beží v druhej, tichej inštancii mpv (skok na kľúčovú snímku, softvérové
-vykreslenie 256 × 144). Pri prechádzaní trvá snímka ~0,1 – 0,6 s, pri vzdialenom skoku
-~0,5 – 1 s (stiahnutie segmentu). Inštancia vzniká pri prvom prejdení myšou, pridá ~150 MB
-a po 10 s nečinnosti sa zruší.
+Náhľad na posuvníku má dve vrstvy:
+
+- **Pás náhľadov:** keď má hlavný stream aspoň 15 s vopred (alebo je načítaný do konca),
+  druhá, tichá inštancia mpv na pozadí vytiahne snímky rovnomerne po celom videu, od hrubých
+  po jemné (začiatok, polovica, štvrtiny…): jednu za minútu, 20 až 100, 192 × 108, spolu
+  ~1 – 6 MB. Prejdenie myšou ukáže najbližšiu z nich okamžite. Pás sa ukladá na disk podľa
+  videa, takže pri ďalšom pozeraní je hneď celý a druhá inštancia vôbec nevznikne.
+- **Presná snímka:** tá istá inštancia skočí na kľúčovú snímku pod kurzorom (~0,5 – 1 s pri
+  4K) a nahradí snímku z pásu. Neskoro prichádzajúca snímka pre starší kurzor nikdy
+  neprepíše bližšiu.
+
+Inštancia pridá ~130 MB, kým pracuje, a 10 s po poslednej práci sa zruší. Pás 10-minútového
+4K videa (20 snímok) bol hotový za ~25 s.
 
 ## Známe obmedzenia
 

@@ -96,6 +96,36 @@ struct State {
     /// When the position was last recorded / written to disk.
     recorded: Option<Instant>,
     saved: Option<Instant>,
+    /// A direct resume from "Continue watching": the title and video to open
+    /// instead if the saved stream no longer plays.
+    resume_fallback: Option<(addons::Meta, String)>,
+}
+
+/// Counts loadfile commands: a stop queued for an older video must not stop
+/// a newer one.
+static PLAY_GEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
+pub fn set_resume_fallback(f: Option<(addons::Meta, String)>) {
+    STATE.with(|s| s.borrow_mut().resume_fallback = f);
+}
+
+/// Ends the frame-to-video transition (the video is showing, or failed).
+fn end_zoom() {
+    with_ui(|ui| ui.global::<Home>().set_zoom_hold(false));
+    // Reset once it has faded out.
+    slint::Timer::single_shot(Duration::from_millis(400), || {
+        with_ui(|ui| {
+            let home = ui.global::<Home>();
+            if !home.get_zoom_hold() {
+                home.set_zoom_open(false);
+            }
+        })
+    });
+}
+
+thread_local! {
+    /// The time the seek bar was last hovered at.
+    static LAST_HOVER: std::cell::Cell<f64> = const { std::cell::Cell::new(-1.0) };
 }
 
 /// Sets what the next play() is, for the watch history.
@@ -142,6 +172,13 @@ fn finish_playing(ended: bool) {
     };
     if ended || (e.duration > 0.0 && e.position >= e.duration * history::FINISHED) {
         let next = details::next_after(&e);
+        // Started from "Continue watching" without its page: fetch the
+        // episode list to know the next episode.
+        if next.is_none() && e.kind == "series" && e.season.is_some() {
+            continue_watching::finish_series(e, false);
+            details::refresh_progress();
+            return;
+        }
         history::finish(&e, next);
     } else {
         history::record(&e, true);
@@ -358,6 +395,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Test aid: ACINEMA_BACK_AT=<seconds> leaves the player then (as the
+    // back button does).
+    if let Some(t) = std::env::var("ACINEMA_BACK_AT").ok().and_then(|t| t.parse::<f64>().ok()) {
+        slint::Timer::single_shot(Duration::from_secs_f64(t), || {
+            if with_page() == 2 {
+                player_back();
+            }
+        });
+    }
     // Test aid: ACINEMA_SNAPSHOTS=<dir> with ACINEMA_SNAPSHOT_AT=8,12 saves the
     // window as PNG at those seconds (works with the window off-screen).
     if let (Some(dir), Ok(times)) = (std::env::var_os("ACINEMA_SNAPSHOTS"), std::env::var("ACINEMA_SNAPSHOT_AT")) {
@@ -597,12 +643,24 @@ fn wire_callbacks(ui: &AppWindow) {
         }
         let _ = slint::invoke_from_event_loop(move || {
             with_ui(|ui| {
+                // Frames come from the strip (at once) and the exact one (a
+                // moment later); one that arrives late for an older hover
+                // must not replace a closer frame.
+                let hover = LAST_HOVER.with(|h| h.get());
+                let shown = ui.get_seek_preview_time() as f64;
+                let has = ui.get_seek_preview().size().width > 0;
+                if has && shown >= 0.0 && (t - hover).abs() > (shown - hover).abs() {
+                    return;
+                }
                 ui.set_seek_preview(slint::Image::from_rgb8(pixels));
                 ui.set_seek_preview_time(t as f32);
             });
         });
     });
-    ui.on_seek_hover(|t| preview::request(t as f64));
+    ui.on_seek_hover(|t| {
+        LAST_HOVER.with(|h| h.set(t as f64));
+        preview::request(t as f64);
+    });
     ui.on_activity(show_controls);
 }
 
@@ -640,10 +698,16 @@ pub fn play(stream: addons::Stream, title: String) {
         let mut s = s.borrow_mut();
         s.shown_second = -1;
         s.pending_subs = stream.subtitles.clone();
+        // Remembered for "Continue watching" to start it again directly.
+        if let Some(e) = s.playing.as_mut() {
+            e.stream = Some(stream.clone());
+        }
         s.player_return = if back == 2 { 1 } else { back };
     });
     show_controls();
     let start = STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| history::resume_point(&e.video_id)));
+    // The thumbnail strip on disk belongs to the video, not to one stream URL.
+    let key = STATE.with(|s| s.borrow().playing.as_ref().map(|e| e.video_id.clone())).unwrap_or_else(|| stream.url.clone());
     std::thread::spawn(move || {
         let result = player().and_then(|p| {
             let mut ua = BROWSER_UA.to_string();
@@ -671,11 +735,13 @@ pub fn play(stream: addons::Stream, title: String) {
                 .filter(|(k, _)| !matches!(k.to_ascii_lowercase().as_str(), "user-agent" | "referer" | "referrer"))
                 .map(|(k, v)| format!("{k}: {v}"))
                 .collect();
-            let source = preview::Source { url: stream.url.clone(), user_agent: ua.clone(), referrer: referrer.clone(), headers };
+            let source = preview::Source { key: key.clone(), url: stream.url.clone(), user_agent: ua.clone(), referrer: referrer.clone(), headers };
             let _ = slint::invoke_from_event_loop(move || {
                 preview::set_source(source);
                 with_ui(|ui| ui.set_seek_preview(slint::Image::default()));
             });
+            let mut generation = PLAY_GEN.lock().unwrap();
+            *generation += 1;
             p.command(&["loadfile", &stream.url, "replace"])
         });
         if let Err(e) = result {
@@ -693,10 +759,35 @@ fn player_back() {
     if smoke() {
         eprintln!("[smoke] player_back");
     }
+    STATE.with(|s| s.borrow_mut().resume_fallback = None);
+    end_zoom();
+    // Keep the frame the video was left at for "Continue watching", then
+    // stop. Both off the UI thread (a 4K screenshot takes a moment); the
+    // video is paused at once so nothing plays on.
+    let frame = STATE.with(|s| s.borrow().playing.as_ref().map(|e| continue_watching::frame_path(&e.video_id)));
     if let Some(p) = ready_player() {
-        let _ = p.command(&["stop"]);
+        p.set_property("pause", "yes");
+        let generation = *PLAY_GEN.lock().unwrap();
+        let has_video = with_ui_get(|ui| ui.get_position() > 1.0 && ui.get_error().is_empty()).unwrap_or(false);
+        std::thread::spawn(move || {
+            let mut saved = false;
+            if let Some(path) = frame.filter(|_| has_video) {
+                let _ = std::fs::create_dir_all(path.parent().unwrap());
+                let full = path.with_extension("full.jpg");
+                if p.command(&["screenshot-to-file", &full.to_string_lossy(), "video"]).is_ok() {
+                    saved = continue_watching::shrink_frame(&full) && std::fs::rename(&full, &path).is_ok();
+                }
+                let _ = std::fs::remove_file(&full);
+            }
+            if *PLAY_GEN.lock().unwrap() == generation {
+                let _ = p.command(&["stop"]);
+            }
+            if saved {
+                let _ = slint::invoke_from_event_loop(continue_watching::refresh);
+            }
+        });
     }
-    preview::stop();
+    preview::clear();
     set_fullscreen(false);
     HIDE_TIMER.with(|t| t.stop());
     let position = with_ui_get(|ui| ui.get_position() as f64).unwrap_or(0.0);
@@ -757,6 +848,12 @@ fn on_player_event(ev: mpv::PlayerEvent) {
     use mpv::PlayerEvent::*;
     match ev {
         TimePos(t) => {
+            // The video is running: the frame transition can fade out, and
+            // a saved stream proved it still works.
+            if t > 0.0 && with_ui_get(|ui| !ui.get_loading() && ui.global::<Home>().get_zoom_hold()).unwrap_or(false) {
+                STATE.with(|s| s.borrow_mut().resume_fallback = None);
+                slint::Timer::single_shot(std::time::Duration::from_millis(120), end_zoom);
+            }
             let (changed, duration) = STATE.with(|s| {
                 let mut s = s.borrow_mut();
                 let sec = t.floor() as i64;
@@ -777,6 +874,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
         Ended => finish_playing(true),
         Duration(d) => {
             STATE.with(|s| s.borrow_mut().duration = d);
+            preview::set_duration(d);
             with_ui(|ui| {
                 ui.set_duration(d as f32);
                 ui.set_time_text(time_text(ui.get_position() as f64, d).into());
@@ -826,7 +924,10 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             AUDIO_ROWS.with(|m| update_rows(m, rows(&t.audio)));
             SUB_ROWS.with(|m| update_rows(m, rows(&t.subs)));
         }),
-        CacheBytes(b) => perf::set_cache(b),
+        Cache { bytes, secs, eof } => {
+            perf::set_cache(bytes);
+            preview::set_buffer(secs, eof);
+        }
         HwDec(name) => perf::set_hwdec(name),
         Dropped(n) => perf::set_dropped(n),
         Loading => with_ui(|ui| {
@@ -843,10 +944,23 @@ fn on_player_event(ev: mpv::PlayerEvent) {
                 }
             }
         }
-        Error(e) => with_ui(|ui| {
-            ui.set_loading(false);
-            ui.set_error(crate::i18n::tf("Prehrávanie zlyhalo: {}", &[&e]).into());
-        }),
+        Error(e) => {
+            end_zoom();
+            // A saved stream from "Continue watching" that no longer plays:
+            // open the title's page at that video to pick a fresh one.
+            if let Some((meta, video)) = STATE.with(|s| s.borrow_mut().resume_fallback.take()) {
+                if smoke() {
+                    eprintln!("[smoke] saved stream failed, opening details: {e}");
+                }
+                player_back();
+                details::open_at(meta, Some(video));
+                return;
+            }
+            with_ui(|ui| {
+                ui.set_loading(false);
+                ui.set_error(crate::i18n::tf("Prehrávanie zlyhalo: {}", &[&e]).into());
+            })
+        }
     }
 }
 
