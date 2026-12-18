@@ -23,6 +23,9 @@ ICONS = {
     "play": ("play_arrow", True), "pause": ("pause", True),
     "volume": ("volume_up", True), "volume-off": ("volume_off", True),
     "subtitles": ("closed_caption", False), "subtitles-fill": ("closed_caption", True),
+    "audio": ("music_note", False), "audio-fill": ("music_note", True),
+    "clear": ("cancel", False), "link": ("link", False), "key": ("key", False),
+    "reset": ("restart_alt", False),
 }
 
 out = [

@@ -12,10 +12,10 @@ import { TrackMenu, TrackItem } from "player_menu.slint";
 export { TrackItem }
 import {
     FocusRing, Icon, CircularProgress, LinearProgress, LoadingIndicator, Button, IconButton, Switch,
-    SegmentedButton, TextField, SearchBar, RailItem, Divider, Snackbar
+    SegmentedButton, TextField, SearchBar, RailItem, Divider, Snackbar, Ripple, ExpressiveSlider, RippleDebug
 } from "components.slint";
 
-export { Motion }
+export { Motion, RippleDebug }
 
 export struct Card {
     shelf: int,
@@ -26,6 +26,12 @@ export struct Card {
 }
 
 // kind: 0 = catalog row, 1 = hero banner, 2 = page header
+export struct QuickResult {
+    title: string,
+    detail: string,
+    poster: image,
+}
+
 export struct Shelf {
     id: int,
     kind: int,
@@ -513,7 +519,14 @@ component EpisodeRow inherits Rectangle {
         animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
         Rectangle {
             border-radius: parent.border-radius;
-            background: Theme.on-surface.with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
+            background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+        }
+        Ripple {
+            border-radius: parent.border-radius;
+            pressed: ta.pressed;
+            px: ta.pressed-x;
+            py: ta.pressed-y - 2px;
+            tint: root.data.selected ? Theme.on-secondary-container : Theme.on-surface;
         }
         HorizontalLayout {
             padding: 8px;
@@ -649,7 +662,14 @@ component FilterChip inherits Rectangle {
     Rectangle {
         border-radius: parent.border-radius;
         background: (root.selected ? Theme.on-secondary-container : Theme.on-surface-variant)
-            .with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
+            .with-alpha(ta.has-hover ? State.hover : 0);
+    }
+    Ripple {
+        border-radius: parent.border-radius;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+        tint: root.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
     }
     row := HorizontalLayout {
         padding-left: root.selected ? 8px : 16px;
@@ -699,7 +719,13 @@ component StreamRow inherits Rectangle {
         background: Theme.surface-container;
         Rectangle {
             border-radius: parent.border-radius;
-            background: Theme.on-surface.with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
+            background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+        }
+        Ripple {
+            border-radius: parent.border-radius;
+            pressed: ta.pressed;
+            px: ta.pressed-x;
+            py: ta.pressed-y - card.y;
         }
         if fs.has-focus : Rectangle {
             border-radius: parent.border-radius;
@@ -948,55 +974,124 @@ component SeekBar inherits Rectangle {
     }
 }
 
-component VolumeBar inherits Rectangle {
-    in property <float> volume;
-    out property <bool> hovered: ta.has-hover || ta.pressed;
-    callback set-volume(float);
-    width: 112px;
-    height: 32px;
-    accessible-role: slider;
-    accessible-label: "Hlasitosť";
-    accessible-value: round(root.volume) + " %";
-    accessible-value-minimum: 0;
-    accessible-value-maximum: 100;
-    property <float> frac: clamp(root.volume / 100, 0, 1);
+// ------------------------------------------------------------------ Window
+
+// Search button at the top of the rail: a tonal rounded square that turns
+// round while pressed (Expressive shape change).
+component RailSearchButton inherits Rectangle {
+    in property <bool> selected;
+    callback clicked;
+    x: 20px;
+    width: 56px;
+    height: 56px;
+    border-radius: ta.pressed ? self.height / 2 : Shape.large;
+    animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+    background: root.selected ? Theme.primary-container : Theme.surface-container-high;
+    animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+    accessible-role: button;
+    accessible-label: "Hľadať (/)";
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
     Rectangle {
-        y: (parent.height - 4px) / 2;
-        width: parent.width;
-        height: 4px;
-        border-radius: 2px;
-        background: Media.track;
+        border-radius: parent.border-radius;
+        background: (root.selected ? Theme.on-primary-container : Theme.on-surface)
+            .with-alpha(ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
     }
-    Rectangle {
-        x: 0;
-        y: (parent.height - 4px) / 2;
-        width: parent.width * root.frac;
-        height: 4px;
-        border-radius: 2px;
-        background: Media.on-surface;
+    Ripple {
+        border-radius: parent.border-radius;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+        tint: root.selected ? Theme.on-primary-container : Theme.on-surface;
     }
-    Rectangle {
-        x: root.width * root.frac - 2px;
-        y: (root.height - self.height) / 2;
-        width: 4px;
-        height: root.hovered ? 20px : 14px;
-        border-radius: 2px;
-        background: Media.on-surface;
+    Icon {
+        icon: root.selected ? Icons.search-fill : Icons.search;
+        color: root.selected ? Theme.on-primary-container : Theme.on-surface-variant;
+    }
+    if fs.has-focus : FocusRing {
+        radius: root.border-radius;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
-        pointer-event(ev) => {
-            if ev.kind == PointerEventKind.down {
-                root.set-volume(clamp(self.mouse-x / self.width, 0, 1) * 100);
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        x: 0;
+        width: 0;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
             }
-        }
-        moved => {
-            root.set-volume(clamp(self.mouse-x / self.width, 0, 1) * 100);
+            reject
         }
     }
 }
 
-// ------------------------------------------------------------------ Window
+// One quick search result: poster, title, year and type.
+component QuickRow inherits Rectangle {
+    in property <QuickResult> data;
+    in property <bool> picked;
+    callback clicked;
+    height: 68px;
+    border-radius: root.picked ? Shape.large : Shape.medium;
+    animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+    background: root.picked ? Theme.secondary-container : transparent;
+    accessible-role: list-item;
+    accessible-label: root.data.title;
+    accessible-description: root.data.detail;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+    }
+    Ripple {
+        border-radius: parent.border-radius;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 16px;
+        Rectangle {
+            width: 37px;
+            border-radius: Shape.small;
+            background: Theme.surface-container-highest;
+            clip: true;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.data.poster;
+                image-fit: cover;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.data.title;
+                color: root.picked ? Theme.on-secondary-container : Theme.on-surface;
+                font-size: Type.body-large;
+                font-weight: Type.medium;
+                overflow: elide;
+            }
+            Text {
+                text: root.data.detail;
+                color: root.picked ? Theme.on-secondary-container : Theme.on-surface-variant;
+                font-size: Type.body-medium;
+                overflow: elide;
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
 
 export component AppWindow inherits Window {
     title: "AbsoluteCinema";
@@ -1024,11 +1119,21 @@ export component AppWindow inherits Window {
         Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    // Navigation rail: collapsed 96px, expanded 240px; hidden on the player.
+    // Navigation rail (96px, hidden on the player). `rail-expanded` is kept
+    // only so older settings files still load.
     in-out property <bool> rail-expanded;
-    property <length> rail-open: root.rail-expanded ? 240px : 96px;
-    animate rail-open { duration: Motion.spatial-default; easing: Easing.spatial-default; }
-    property <length> rail-w: root.page == 2 ? 0px : root.rail-open;
+    property <length> rail-w: root.page == 2 ? 0px : 96px;
+
+    // Search view opened from the rail: results while typing.
+    in-out property <bool> quick-open;
+    in property <[QuickResult]> quick-results;
+    in property <bool> quick-busy;
+    in property <string> quick-status;
+    property <int> quick-pick: -1;
+    callback quick-query(string);
+    callback quick-open-result(int);
+    callback quick-submit(string);
+    callback quick-close();
 
     // Browse
     in property <[Shelf]> shelves;
@@ -1099,7 +1204,10 @@ export component AppWindow inherits Window {
     in property <int> subs-count;
     in property <[TrackItem]> audio-tracks;
     in property <[TrackItem]> sub-tracks;
-    in-out property <bool> tracks-open;
+    // Open player menu: 0 none, 1 audio tracks, 2 subtitles.
+    in-out property <int> track-menu;
+    in property <string> sub-delay-text: "0,0 s";
+    in property <bool> sub-delay-zero: true;
     in property <bool> fullscreen;
     // Seek bar hover preview (src/preview.rs) and the time it shows.
     in property <image> seek-preview;
@@ -1108,7 +1216,7 @@ export component AppWindow inherits Window {
     in-out property <bool> controls-visible: true;
     out property <bool> controls-hovered: seek.hovered || vol.hovered || b-back.hovered || b-play.hovered
         || b-rew.hovered || b-fwd.hovered || b-fs.hovered || b-mute.hovered || b-cc.hovered || b-speed.hovered
-        || root.tracks-open;
+        || b-audio.hovered || root.track-menu != 0 || vol-pop.hovered;
 
     // Diagnostics (F3)
     in-out property <bool> perf-visible;
@@ -1137,12 +1245,21 @@ export component AppWindow inherits Window {
     callback seek-relative(float);
     callback set-volume(float);
     callback volume-step(float);
+    // Volume panel shown briefly after a change from the keyboard.
+    in-out property <bool> volume-peek;
+    Timer {
+        interval: 1200ms;
+        running: root.volume-peek;
+        triggered => { root.volume-peek = false; }
+    }
     callback toggle-mute();
     callback cycle-speed();
     callback toggle-subs();
     callback cycle-audio();
     callback select-audio(int);
     callback select-sub(int);
+    callback sub-delay-step(float);
+    callback sub-delay-reset();
     callback set-rail-expanded(bool);
     callback toggle-fullscreen();
     callback escape-pressed();
@@ -1174,7 +1291,9 @@ export component AppWindow inherits Window {
     }
 
     function reset-focus() {
-        if root.page == 0 && root.tab == "search" {
+        if root.quick-open {
+            quick-input.focus();
+        } else if root.page == 0 && root.tab == "search" {
             search-bar.focus-field();
         } else {
             keys.focus();
@@ -1187,6 +1306,24 @@ export component AppWindow inherits Window {
         }
     }
     changed tab => { root.reset-focus(); }
+    changed quick-open => {
+        root.quick-pick = -1;
+        if root.quick-open {
+            quick-input.focus();
+            quick-input.select-all();
+        } else {
+            root.reset-focus();
+        }
+    }
+    changed quick-results => { root.quick-pick = -1; }
+    public function set-quick-text(t: string) {
+        quick-input.text = t;
+    }
+    public function open-search() {
+        if root.page != 2 {
+            root.quick-open = true;
+        }
+    }
     changed snack-serial => {
         root.snack-open = root.snack-text != "";
         root.snack-left = root.snack-action != "" ? 8000 : 4000;
@@ -1232,8 +1369,16 @@ export component AppWindow inherits Window {
                     root.cycle-audio();
                     return accept;
                 }
-                if event.text == "t" && (root.subs-count > 0 || root.audio-tracks.length > 1) {
-                    root.tracks-open = !root.tracks-open;
+                if event.text == "t" && root.subs-count > 0 {
+                    root.track-menu = root.track-menu == 2 ? 0 : 2;
+                    return accept;
+                }
+                if event.text == "z" {
+                    root.sub-delay-step(-0.1);
+                    return accept;
+                }
+                if event.text == "x" {
+                    root.sub-delay-step(0.1);
                     return accept;
                 }
                 if event.text == "f" || event.text == Key.F11 {
@@ -1241,13 +1386,16 @@ export component AppWindow inherits Window {
                     return accept;
                 }
                 if event.text == Key.Escape {
-                    if root.tracks-open {
-                        root.tracks-open = false;
+                    if root.track-menu != 0 {
+                        root.track-menu = 0;
                         return accept;
                     }
                     root.escape-pressed();
                     return accept;
                 }
+            } else if root.page != 2 && (event.text == "/" || (event.modifiers.control && event.text == "k")) {
+                root.open-search();
+                return accept;
             } else if (root.page == 1 || root.page == 3) && event.text == Key.Escape {
                 root.go-back();
                 return accept;
@@ -1268,8 +1416,7 @@ export component AppWindow inherits Window {
             x: 0;
             width: root.rail-w;
             clip: true;
-            background: root.rail-expanded ? Theme.surface-container-low : Theme.surface;
-            animate background { duration: Motion.effects-default; easing: Easing.effects-default; }
+            background: Theme.surface;
             accessible-role: navigation;
             accessible-label: "Hlavná navigácia";
             VerticalLayout {
@@ -1278,33 +1425,16 @@ export component AppWindow inherits Window {
                 spacing: 4px;
                 Rectangle {
                     height: 56px;
-                    IconButton {
-                        x: 24px;
-                        icon: root.rail-expanded ? Icons.menu-open : Icons.menu;
-                        label: root.rail-expanded ? "Zbaliť navigáciu" : "Rozbaliť navigáciu";
-                        clicked => { root.set-rail-expanded(!root.rail-expanded); }
-                    }
-                    Text {
-                        x: 80px;
-                        width: max(0px, parent.width - 96px);
-                        height: parent.height;
-                        text: "AbsoluteCinema";
-                        color: Theme.on-surface;
-                        font-size: Type.title-medium;
-                        font-weight: Type.emphasized;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        opacity: root.rail-expanded ? 1 : 0;
-                        animate opacity { duration: Motion.effects-default; easing: Easing.effects-default; }
-                        accessible-role: none;
+                    RailSearchButton {
+                        selected: root.quick-open || (root.page == 0 && root.tab == "search");
+                        clicked => { root.open-search(); }
                     }
                 }
-                Rectangle { height: 8px; }
+                Rectangle { height: 12px; }
                 RailItem {
                     icon: Icons.home;
                     icon-selected: Icons.home-fill;
                     text: "Domov";
-                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "home";
                     clicked => { root.select-tab("home"); }
                 }
@@ -1312,7 +1442,6 @@ export component AppWindow inherits Window {
                     icon: Icons.movie;
                     icon-selected: Icons.movie-fill;
                     text: "Filmy";
-                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "movie";
                     clicked => { root.select-tab("movie"); }
                 }
@@ -1320,24 +1449,14 @@ export component AppWindow inherits Window {
                     icon: Icons.tv;
                     icon-selected: Icons.tv-fill;
                     text: "Seriály";
-                    expanded: root.rail-expanded;
                     selected: root.page != 3 && root.tab == "series";
                     clicked => { root.select-tab("series"); }
-                }
-                RailItem {
-                    icon: Icons.search;
-                    icon-selected: Icons.search-fill;
-                    text: "Hľadať";
-                    expanded: root.rail-expanded;
-                    selected: root.page != 3 && root.tab == "search";
-                    clicked => { root.select-tab("search"); }
                 }
                 Rectangle { vertical-stretch: 1; }
                 RailItem {
                     icon: Icons.settings;
                     icon-selected: Icons.settings-fill;
                     text: "Nastavenia";
-                    expanded: root.rail-expanded;
                     selected: root.page == 3;
                     clicked => { root.open-settings(); }
                 }
@@ -1611,6 +1730,7 @@ export component AppWindow inherits Window {
                             TextField {
                                 horizontal-stretch: 1;
                                 label: "Vlastná URL alebo súbor";
+                                leading-icon: Icons.link;
                                 placeholder: "https://… alebo C:\\…";
                                 container: Theme.surface-container-low;
                                 text <=> root.url-input;
@@ -1688,6 +1808,7 @@ export component AppWindow inherits Window {
                         TextField {
                             horizontal-stretch: 1;
                             label: "URL manifestu addonu";
+                            leading-icon: Icons.link;
                             placeholder: "https://…/manifest.json";
                             error: root.addon-error;
                             text <=> root.addon-input;
@@ -1754,6 +1875,7 @@ export component AppWindow inherits Window {
                         TextField {
                             horizontal-stretch: 1;
                             label: "URL repozitára pluginov";
+                            leading-icon: Icons.link;
                             placeholder: "https://…/manifest.json";
                             error: root.repo-error;
                             text <=> root.repo-input;
@@ -1848,6 +1970,7 @@ export component AppWindow inherits Window {
                         TextField {
                             horizontal-stretch: 1;
                             label: "TMDB API kľúč (v3)";
+                            leading-icon: Icons.key;
                             supporting: "Ukladá sa len v tomto počítači.";
                             password: true;
                             text <=> root.tmdb-key;
@@ -1968,20 +2091,67 @@ export component AppWindow inherits Window {
                     seek(t) => { root.seek-to(t); }
                     hover(t) => { root.seek-hover(t); }
                 }
+                // Volume: an Expressive slider on a panel above the right pill,
+                // shown while the pointer is on the sound button or the panel.
+                // It stays hoverable while fading out, so moving up to it works.
+                vol-pop := Rectangle {
+                    property <bool> hovered: pop-ta.has-hover || vol.hovered;
+                    property <bool> open: root.controls-visible && root.track-menu == 0 && (b-mute.hovered || self.hovered || root.volume-peek);
+                    property <length> lift: self.open ? 0px : 12px;
+                    animate lift { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+                    x: right-pill.absolute-position.x - parent.absolute-position.x;
+                    y: seek.y - 8px - self.height + self.lift;
+                    width: right-pill.width;
+                    height: 64px;
+                    border-radius: Shape.extra-large;
+                    background: Media.container;
+                    opacity: self.open ? 1 : 0;
+                    animate opacity { duration: self.open ? Motion.effects-fast : Motion.medium4; easing: Easing.effects-fast; }
+                    visible: self.opacity > 0.01;
+                    pop-ta := TouchArea { }
+                    vol := ExpressiveSlider {
+                        x: 20px;
+                        width: parent.width - 40px;
+                        y: (parent.height - self.height) / 2;
+                        height: 40px;
+                        value: root.muted ? 0 : root.volume;
+                        maximum: 100;
+                        step: 5;
+                        active: Media.on-surface;
+                        inactive: Media.on-surface.with-alpha(0.32);
+                        label: "Hlasitosť";
+                        value-text: Math.round(root.muted ? 0 : root.volume) + " %";
+                        changed(v) => { root.set-volume(v); }
+                    }
+                }
                 // Track menu, above the right pill. Clicking anywhere else closes it.
-                if root.tracks-open : TouchArea {
-                    clicked => { root.tracks-open = false; }
+                if root.track-menu != 0 : TouchArea {
+                    clicked => { root.track-menu = 0; }
                 }
                 tracks := TrackMenu {
-                    property <length> lift: root.tracks-open ? 0px : 24px;
+                    // Anchored above the button that opened it.
+                    property <length> anchor: root.track-menu == 1
+                        ? b-audio.absolute-position.x - parent.absolute-position.x + b-audio.width / 2
+                        : b-cc.absolute-position.x - parent.absolute-position.x + b-cc.width / 2;
+                    property <length> lift: root.track-menu != 0 ? 0px : 24px;
                     animate lift { duration: Motion.spatial-default; easing: Easing.spatial-default; }
-                    x: parent.width - 24px - self.width;
+                    x: clamp(self.anchor - self.width / 2, 24px, parent.width - 24px - self.width);
                     y: seek.y - 8px - self.height + self.lift;
-                    open: root.tracks-open && root.controls-visible;
-                    audio: root.audio-tracks;
-                    subs: root.sub-tracks;
-                    pick-audio(id) => { root.select-audio(id); }
-                    pick-sub(id) => { root.select-sub(id); }
+                    open: root.track-menu != 0 && root.controls-visible;
+                    title: root.track-menu == 1 ? "Zvuková stopa" : "Titulky";
+                    items: root.track-menu == 1 ? root.audio-tracks : root.sub-tracks;
+                    offset: root.track-menu == 2;
+                    delay-text: root.sub-delay-text;
+                    delay-zero: root.sub-delay-zero;
+                    pick(id) => {
+                        if root.track-menu == 1 {
+                            root.select-audio(id);
+                        } else {
+                            root.select-sub(id);
+                        }
+                    }
+                    delay-step(d) => { root.sub-delay-step(d); }
+                    delay-reset => { root.sub-delay-reset(); }
                 }
                 // Bottom bar: groups of controls on pill-shaped containers.
                 // Left: play/pause (the light, wide high-emphasis button; round
@@ -2048,7 +2218,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     // Right: sound, subtitles, speed and window mode.
-                    Rectangle {
+                    right-pill := Rectangle {
                         x: parent.width - self.width;
                         width: right-row.preferred-width;
                         border-radius: self.height / 2;
@@ -2070,31 +2240,28 @@ export component AppWindow inherits Window {
                                     clicked => { root.toggle-mute(); }
                                 }
                             }
-                            // The volume slider slides out while the pointer is on the sound controls.
-                            Rectangle {
-                                property <bool> open: b-mute.hovered || vol.hovered;
-                                width: self.open ? 104px : 0px;
-                                animate width { duration: Motion.spatial-fast; easing: Easing.standard; }
-                                clip: true;
-                                vol := VolumeBar {
-                                    x: 4px;
-                                    y: (parent.height - self.height) / 2;
-                                    width: 92px;
-                                    volume: root.muted ? 0 : root.volume;
-                                    set-volume(v) => { root.set-volume(v); }
+                            VerticalLayout {
+                                alignment: center;
+                                b-audio := IconButton {
+                                    icon: root.track-menu == 1 ? Icons.audio-fill : Icons.audio;
+                                    enabled: root.audio-tracks.length > 1;
+                                    selected: root.track-menu == 1;
+                                    media: true;
+                                    label: !self.enabled ? "Video má len jednu zvukovú stopu" : "Zvuková stopa (A ďalšia)";
+                                    tip-above: true;
+                                    clicked => { root.track-menu = root.track-menu == 1 ? 0 : 1; }
                                 }
                             }
                             VerticalLayout {
                                 alignment: center;
                                 b-cc := IconButton {
                                     icon: root.subs-on ? Icons.subtitles-fill : Icons.subtitles;
-                                    enabled: root.subs-count > 0 || root.audio-tracks.length > 1;
-                                    selected: root.subs-on || root.tracks-open;
+                                    enabled: root.subs-count > 0;
+                                    selected: root.subs-on || root.track-menu == 2;
                                     media: true;
-                                    label: !self.enabled ? "Titulky ani ďalší zvuk nie sú k dispozícii"
-                                        : root.audio-tracks.length > 1 ? "Zvuk a titulky (T)" : "Titulky (T)";
+                                    label: !self.enabled ? "Titulky nie sú k dispozícii" : "Titulky (T)";
                                     tip-above: true;
-                                    clicked => { root.tracks-open = !root.tracks-open; }
+                                    clicked => { root.track-menu = root.track-menu == 2 ? 0 : 2; }
                                 }
                             }
                             VerticalLayout {
@@ -2125,6 +2292,175 @@ export component AppWindow inherits Window {
         }
 
         // -------------------------------------------------------------- Snackbar
+        // ----------------------------------------------------------- Search view
+        // Opens from the rail's search button: a docked search bar that grows
+        // into a results panel (spring), over a scrim.
+        if root.quick-open || search-view.opacity > 0.01 : Rectangle {
+            background: Theme.scrim.with-alpha(root.quick-open ? 0.32 : 0);
+            animate background { duration: Motion.effects-default; easing: Easing.effects-default; }
+            TouchArea {
+                clicked => { root.quick-close(); }
+            }
+        }
+        search-view := Rectangle {
+            property <bool> has-text: quick-input.text != "";
+            property <length> grow: root.quick-open ? 0px : -12px;
+            animate grow { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+            x: 108px;
+            y: 12px + self.grow;
+            width: min(760px, parent.width - self.x - 24px);
+            height: min(body.preferred-height, parent.height - 36px);
+            animate height { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+            border-radius: 28px;
+            background: Theme.surface-container-high;
+            drop-shadow-blur: 12px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000040;
+            clip: true;
+            opacity: root.quick-open ? 1 : 0;
+            animate opacity { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+            visible: self.opacity > 0.01;
+            accessible-role: groupbox;
+            accessible-label: "Hľadanie";
+            TouchArea { }
+            body := VerticalLayout {
+                alignment: start;
+                Rectangle {
+                    height: 56px;
+                    IconButton {
+                        x: 4px;
+                        icon: Icons.back;
+                        label: "Zavrieť hľadanie (Esc)";
+                        clicked => { root.quick-close(); }
+                    }
+                    if quick-input.text == "" : Text {
+                        x: 60px;
+                        width: parent.width - 120px;
+                        height: parent.height;
+                        text: "Hľadať filmy a seriály";
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-large;
+                        vertical-alignment: center;
+                        accessible-role: none;
+                    }
+                    qfs := FocusScope {
+                        x: 60px;
+                        width: parent.width - 120px;
+                        capture-key-pressed(event) => {
+                            if event.text == Key.Escape {
+                                root.quick-close();
+                                return accept;
+                            }
+                            if event.text == Key.DownArrow && root.quick-results.length > 0 {
+                                root.quick-pick = Math.min(root.quick-pick + 1, root.quick-results.length - 1);
+                                return accept;
+                            }
+                            if event.text == Key.UpArrow && root.quick-results.length > 0 {
+                                root.quick-pick = Math.max(root.quick-pick - 1, -1);
+                                return accept;
+                            }
+                            reject
+                        }
+                        quick-input := TextInput {
+                            vertical-alignment: center;
+                            single-line: true;
+                            color: Theme.on-surface;
+                            font-size: Type.body-large;
+                            selection-background-color: Theme.primary.with-alpha(0.4);
+                            selection-foreground-color: Theme.on-surface;
+                            accessible-label: "Hľadať filmy a seriály";
+                            edited => { root.quick-query(self.text); }
+                            accepted => {
+                                if root.quick-pick >= 0 {
+                                    root.quick-open-result(root.quick-pick);
+                                } else if self.text != "" {
+                                    root.quick-submit(self.text);
+                                }
+                            }
+                        }
+                    }
+                    if root.quick-busy : LoadingIndicator {
+                        x: parent.width - 52px;
+                        y: 8px;
+                        size: 40px;
+                    }
+                    if !root.quick-busy && quick-input.text != "" : IconButton {
+                        x: parent.width - self.width - 4px;
+                        icon: Icons.clear;
+                        label: "Vymazať";
+                        clicked => {
+                            quick-input.text = "";
+                            root.quick-query("");
+                            quick-input.focus();
+                        }
+                    }
+                }
+                if search-view.has-text : Rectangle {
+                    height: 1px;
+                    background: Theme.outline-variant;
+                }
+                if root.quick-results.length > 0 : VerticalLayout {
+                    padding: 8px;
+                    spacing: 2px;
+                    for r[i] in root.quick-results : QuickRow {
+                        data: r;
+                        picked: i == root.quick-pick;
+                        clicked => { root.quick-open-result(i); }
+                    }
+                }
+                if root.quick-status != "" && !root.quick-busy : HorizontalLayout {
+                    height: 52px;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    Text {
+                        text: root.quick-status;
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-medium;
+                        vertical-alignment: center;
+                    }
+                }
+                // Enter, or this row: the full results page.
+                if search-view.has-text : Rectangle {
+                    height: 56px;
+                    Rectangle {
+                        x: 8px;
+                        y: 0;
+                        width: parent.width - 16px;
+                        height: 48px;
+                        border-radius: Shape.medium;
+                        background: Theme.on-surface.with-alpha(all-ta.has-hover ? State.hover : 0);
+                        Ripple {
+                            border-radius: parent.border-radius;
+                            pressed: all-ta.pressed;
+                            px: all-ta.pressed-x;
+                            py: all-ta.pressed-y;
+                        }
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            spacing: 16px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.search;
+                                color: Theme.primary;
+                            }
+                            Text {
+                                text: "Všetky výsledky pre „" + quick-input.text + "“";
+                                color: Theme.primary;
+                                font-size: Type.label-large;
+                                font-weight: Type.medium;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        all-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.quick-submit(quick-input.text); }
+                        }
+                    }
+                }
+            }
+        }
+
         if root.snack-open && root.page != 2 : Snackbar {
             x: root.rail-w + 24px;
             y: root.height - self.height - 24px;

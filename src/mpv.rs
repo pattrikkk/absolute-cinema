@@ -195,6 +195,8 @@ pub enum PlayerEvent {
     Volume(f64),
     Muted(bool),
     Speed(f64),
+    /// Subtitle timing offset in seconds.
+    SubDelay(f64),
     /// Selected subtitle track id, or "no".
     SubId(String),
     /// Audio and subtitle tracks of the file (embedded and added).
@@ -277,7 +279,7 @@ impl Player {
         if rc < 0 {
             return Err(format!("mpv_initialize: {}", api.error(rc)));
         }
-        let observed: [(&str, c_int); 12] = [
+        let observed: [(&str, c_int); 13] = [
             ("time-pos", FORMAT_DOUBLE),
             ("duration", FORMAT_DOUBLE),
             ("pause", FORMAT_FLAG),
@@ -287,6 +289,7 @@ impl Player {
             ("frame-drop-count", FORMAT_INT64),
             ("mute", FORMAT_FLAG),
             ("speed", FORMAT_DOUBLE),
+            ("sub-delay", FORMAT_DOUBLE),
             ("sid", FORMAT_STRING),
             // Node properties come as JSON when observed as strings.
             ("track-list", FORMAT_STRING),
@@ -401,6 +404,7 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
             ("frame-drop-count", FORMAT_INT64) => Some(PlayerEvent::Dropped(*(p.data as *const i64))),
             ("mute", FORMAT_FLAG) => Some(PlayerEvent::Muted(flag())),
             ("speed", FORMAT_DOUBLE) => Some(PlayerEvent::Speed(double())),
+            ("sub-delay", FORMAT_DOUBLE) => Some(PlayerEvent::SubDelay(double())),
             ("sid", FORMAT_STRING) => {
                 let s = *(p.data as *const *const c_char);
                 Some(PlayerEvent::SubId(CStr::from_ptr(s).to_string_lossy().into_owned()))

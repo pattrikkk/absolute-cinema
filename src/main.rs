@@ -9,6 +9,7 @@ mod mpv;
 mod perf;
 mod plugins;
 mod preview;
+mod quick_search;
 mod settings_page;
 mod sources;
 #[cfg(test)]
@@ -20,6 +21,7 @@ mod video;
 
 use slint::ComponentHandle;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -37,6 +39,7 @@ pub const IMG_HERO: u64 = 2;
 pub const IMG_DETAIL_BACKDROP: u64 = 3;
 pub const IMG_DETAIL_POSTER: u64 = 4;
 pub const IMG_EPISODE: u64 = 5;
+pub const IMG_QUICK: u64 = 6;
 
 pub fn image_key(kind: u64, a: u32, b: u32) -> u64 {
     (kind << 56) | ((a as u64 & 0x0fff_ffff) << 28) | (b as u64 & 0x0fff_ffff)
@@ -46,6 +49,25 @@ thread_local! {
     static UI: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
     static STATE: RefCell<State> = RefCell::new(State::default());
     static HIDE_TIMER: slint::Timer = slint::Timer::default();
+    // Track menus keep their models: rows are updated in place, so a pick
+    // animates (selection pill, ripple) instead of rebuilding the list.
+    static AUDIO_ROWS: Rc<slint::VecModel<TrackItem>> = Rc::new(slint::VecModel::default());
+    static SUB_ROWS: Rc<slint::VecModel<TrackItem>> = Rc::new(slint::VecModel::default());
+}
+
+/// Replaces a model's rows, touching only rows that changed when the length
+/// stays the same.
+fn update_rows(model: &slint::VecModel<TrackItem>, items: Vec<TrackItem>) {
+    use slint::Model;
+    if model.row_count() != items.len() {
+        model.set_vec(items);
+        return;
+    }
+    for (i, item) in items.into_iter().enumerate() {
+        if model.row_data(i).as_ref() != Some(&item) {
+            model.set_row_data(i, item);
+        }
+    }
 }
 
 static LOADER: OnceLock<images::Loader> = OnceLock::new();
@@ -136,6 +158,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     wire_callbacks(&ui);
     home::install(&ui);
+    quick_search::install(&ui);
+    AUDIO_ROWS.with(|m| ui.set_audio_tracks(slint::ModelRc::from(m.clone())));
+    SUB_ROWS.with(|m| ui.set_sub_tracks(slint::ModelRc::from(m.clone())));
     details::install(&ui);
     settings_page::install(&ui);
     perf::install(&ui, started)?;
@@ -166,6 +191,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         slint::Timer::single_shot(Duration::from_secs(3), move || match start.as_str() {
             url if url.starts_with("play:") => {
                 play(addons::Stream { url: url["play:".len()..].into(), ..Default::default() }, "Test prehrávania".into());
+                // Test aid: ACINEMA_PEEK_VOLUME=<s> turns the volume down 5 %
+                // after that many seconds, which shows the volume panel.
+                if let Some(t) = std::env::var("ACINEMA_PEEK_VOLUME").ok().and_then(|t| t.parse::<f64>().ok()) {
+                    slint::Timer::single_shot(Duration::from_secs_f64(t), || with_ui(|ui| ui.invoke_volume_step(-5.0)));
+                }
                 // Test aid: ACINEMA_PREVIEW_AT=30,120,300 asks for seek previews
                 // as if the pointer moved over those times.
                 if let Ok(times) = std::env::var("ACINEMA_PREVIEW_AT") {
@@ -197,6 +227,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Test aid: ACINEMA_SNAPSHOTS=<dir> with ACINEMA_SNAPSHOT_AT=8,12 saves the
+    // window as PNG at those seconds (works with the window off-screen).
+    if let (Some(dir), Ok(times)) = (std::env::var_os("ACINEMA_SNAPSHOTS"), std::env::var("ACINEMA_SNAPSHOT_AT")) {
+        for t in times.split(',').filter_map(|t| t.trim().parse::<f64>().ok()) {
+            let dir = std::path::PathBuf::from(&dir);
+            slint::Timer::single_shot(Duration::from_secs_f64(t), move || {
+                with_ui(|ui| match ui.window().take_snapshot() {
+                    Ok(px) => {
+                        let path = dir.join(format!("snap_{t:.0}.png"));
+                        let _ = image::save_buffer(&path, px.as_bytes(), px.width(), px.height(), image::ExtendedColorType::Rgba8);
+                        eprintln!("[snapshot] {}", path.display());
+                    }
+                    Err(e) => eprintln!("[snapshot] {e}"),
+                });
+            });
+        }
+    }
+    if let Some(t) = std::env::var("ACINEMA_PRESS_ALL").ok().and_then(|t| t.parse::<f64>().ok()) {
+        slint::Timer::single_shot(Duration::from_secs_f64(t), || with_ui(|ui| ui.global::<RippleDebug>().set_all(true)));
+    }
+    if let Ok(q) = std::env::var("ACINEMA_QUICK") {
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            with_ui(|ui| {
+                ui.invoke_open_search();
+                ui.invoke_quick_query(q.clone().into());
+                ui.invoke_set_quick_text(q.clone().into());
+            });
+        });
+    }
     mark(started, "entering event loop");
     ui.run()?;
     ui.hide()?;
@@ -363,10 +422,27 @@ fn wire_callbacks(ui: &AppWindow) {
         }
         show_controls();
     });
+    ui.on_sub_delay_step(|d| {
+        if let Some(p) = ready_player() {
+            let _ = p.command(&["add", "sub-delay", &format!("{d:.2}")]);
+        }
+        show_controls();
+    });
+    ui.on_sub_delay_reset(|| {
+        if let Some(p) = ready_player() {
+            p.set_property("sub-delay", "0");
+        }
+        show_controls();
+    });
     ui.on_volume_step(|d| {
         let v = STATE.with(|s| s.borrow().volume) + d as f64;
         set_volume(v);
         show_controls();
+        with_ui(|ui| {
+            // Restart the panel's timer.
+            ui.set_volume_peek(false);
+            ui.set_volume_peek(true);
+        });
     });
     ui.on_toggle_fullscreen(|| {
         let fs = STATE.with(|s| !s.borrow().fullscreen);
@@ -408,6 +484,7 @@ fn on_image(job: images::Job, pixels: images::Pixels) {
         IMG_HERO => home::on_hero_image(job.generation, image),
         IMG_DETAIL_BACKDROP | IMG_DETAIL_POSTER => details::on_image(kind, job.generation, image),
         IMG_EPISODE => details::on_episode_image(a, b as usize, job.generation, image),
+        IMG_QUICK => quick_search::on_image(a, job.generation, image),
         _ => {}
     }
 }
@@ -450,6 +527,8 @@ pub fn play(stream: addons::Stream, title: String) {
             p.set_property("user-agent", &ua);
             p.set_property("referrer", &referrer);
             p.set_property("pause", "no");
+            // A subtitle offset belongs to one file; mpv would keep it.
+            p.set_property("sub-delay", "0");
             let headers: Vec<String> = stream
                 .headers
                 .iter()
@@ -487,7 +566,7 @@ fn player_back() {
     let back = STATE.with(|s| s.borrow().player_return);
     with_ui(|ui| {
         ui.set_controls_visible(true);
-        ui.set_tracks_open(false);
+        ui.set_track_menu(0);
         ui.set_page(back);
     });
 }
@@ -568,6 +647,10 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             with_ui(|ui| ui.set_volume(v as f32));
         }
         Muted(m) => with_ui(|ui| ui.set_muted(m)),
+        SubDelay(d) => with_ui(|ui| {
+            ui.set_sub_delay_text(delay_text(d).into());
+            ui.set_sub_delay_zero(d.abs() < 0.05);
+        }),
         Speed(v) => {
             STATE.with(|s| s.borrow_mut().speed = v);
             with_ui(|ui| ui.set_speed_text(speed_text(v).into()));
@@ -575,7 +658,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
         SubId(id) => with_ui(|ui| ui.set_subs_on(id != "no" && id != "false")),
         Tracks(t) => with_ui(|ui| {
             let rows = |v: &[tracks::Track]| {
-                let items: Vec<TrackItem> = v
+                v
                     .iter()
                     .map(|t| TrackItem {
                         id: t.id as i32,
@@ -583,17 +666,16 @@ fn on_player_event(ev: mpv::PlayerEvent) {
                         detail: t.detail.as_str().into(),
                         selected: t.selected,
                     })
-                    .collect();
-                slint::ModelRc::new(slint::VecModel::from(items))
+                    .collect::<Vec<TrackItem>>()
             };
             ui.set_subs_count(t.sub_count as i32);
             // Test aid: ACINEMA_OPEN_TRACKS=1 opens the track menu once tracks are known.
             if std::env::var_os("ACINEMA_OPEN_TRACKS").is_some() && !t.subs.is_empty() && t.sub_count > 0 {
-                ui.set_tracks_open(true);
+                ui.set_track_menu(2);
                 ui.set_controls_visible(true);
             }
-            ui.set_audio_tracks(rows(&t.audio));
-            ui.set_sub_tracks(rows(&t.subs));
+            AUDIO_ROWS.with(|m| update_rows(m, rows(&t.audio)));
+            SUB_ROWS.with(|m| update_rows(m, rows(&t.subs)));
         }),
         CacheBytes(b) => perf::set_cache(b),
         HwDec(name) => perf::set_hwdec(name),
@@ -670,6 +752,16 @@ fn run_smoke_test() {
 }
 
 /// "1×", "1,25×": Slovak decimal comma.
+/// Subtitle offset as shown in the menu: "+0,3 s", "−1,0 s", "0,0 s".
+fn delay_text(d: f64) -> String {
+    let r = (d * 10.0).round() / 10.0;
+    if r == 0.0 {
+        return "0,0 s".into();
+    }
+    let sign = if r > 0.0 { "+" } else { "−" };
+    format!("{sign}{:.1} s", r.abs()).replace('.', ",")
+}
+
 fn speed_text(v: f64) -> String {
     let s = format!("{v:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
@@ -692,6 +784,14 @@ fn time_text(pos: f64, duration: f64) -> String {
 
 #[cfg(test)]
 mod player_text_test {
+    #[test]
+    fn delay_text_is_signed_with_comma() {
+        assert_eq!(super::delay_text(0.0), "0,0 s");
+        assert_eq!(super::delay_text(-0.0001), "0,0 s");
+        assert_eq!(super::delay_text(0.3), "+0,3 s");
+        assert_eq!(super::delay_text(-1.25), "−1,3 s");
+    }
+
     #[test]
     fn speed_uses_decimal_comma() {
         assert_eq!(super::speed_text(1.0), "1×");

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Audio and subtitle track menu shown above the player's right control pill.
-// M3 Expressive menu: one surface, a column per track type, the selected item
-// drawn as a filled pill with a check (shape and colour change on selection).
+// Player menus: one for audio tracks, one for subtitles (with a timing
+// offset). M3 Expressive menu: the selected item is a filled pill with a
+// check; rows morph their shape and ripple on press.
 import { Media, State, Type, Shape, Motion, Easing } from "tokens.slint";
 import { Icons } from "icons.slint";
-import { Icon } from "components.slint";
+import { Icon, Ripple } from "components.slint";
 
 export struct TrackItem {
     id: int,
@@ -16,20 +16,31 @@ export struct TrackItem {
 component TrackRow inherits Rectangle {
     in property <TrackItem> data;
     callback clicked;
-    out property <bool> hovered: ta.has-hover;
     height: 56px;
     accessible-role: AccessibleRole.list-item;
     accessible-label: root.data.label;
     accessible-description: root.data.detail;
+    accessible-item-selectable: true;
     accessible-item-selected: root.data.selected;
     accessible-action-default => { root.clicked(); }
 
     bg := Rectangle {
-        border-radius: root.data.selected ? self.height / 2 : (ta.pressed ? Shape.medium : Shape.small);
+        border-radius: root.data.selected ? self.height / 2 : (ta.pressed ? Shape.large : Shape.medium);
         animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
-        background: root.data.selected ? Media.primary-container
-            : Media.on-surface.with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
+        background: root.data.selected ? Media.primary-container : transparent;
         animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: (root.data.selected ? Media.on-primary-container : Media.on-surface)
+                .with-alpha(ta.has-hover ? State.hover : 0);
+        }
+        Ripple {
+            border-radius: parent.border-radius;
+            pressed: ta.pressed;
+            px: ta.pressed-x;
+            py: ta.pressed-y;
+            tint: root.data.selected ? Media.on-primary-container : Media.on-surface;
+        }
     }
     HorizontalLayout {
         padding-left: 12px;
@@ -69,73 +80,174 @@ component TrackRow inherits Rectangle {
     }
 }
 
-component TrackColumn inherits VerticalLayout {
-    in property <string> title;
-    in property <[TrackItem]> items;
-    callback picked(int);
-    out property <bool> hovered;
-    spacing: 2px;
-    width: 280px;
-    accessible-role: AccessibleRole.list;
-    accessible-label: root.title;
-    HorizontalLayout {
-        padding-left: 12px;
-        height: 36px;
-        Text {
-            text: root.title;
-            color: Media.on-surface-variant;
-            font-size: Type.title-small;
-            font-weight: Type.medium;
-            vertical-alignment: center;
-        }
+// One segment of a connected button group: outer corners round, inner
+// corners small; the pressed segment rounds out (Expressive shape change).
+component Segment inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> first;
+    in property <bool> last;
+    in property <bool> tonal;
+    callback clicked;
+    height: 40px;
+    min-width: 48px;
+    horizontal-stretch: 1;
+    property <length> outer: self.height / 2;
+    property <length> inner: ta.pressed ? self.height / 2 : Shape.small;
+    border-top-left-radius: root.first ? root.outer : root.inner;
+    border-bottom-left-radius: root.first ? root.outer : root.inner;
+    border-top-right-radius: root.last ? root.outer : root.inner;
+    border-bottom-right-radius: root.last ? root.outer : root.inner;
+    animate border-top-left-radius, border-bottom-left-radius, border-top-right-radius, border-bottom-right-radius {
+        duration: Motion.spatial-fast;
+        easing: Easing.spatial-fast;
     }
-    for t in root.items : TrackRow {
-        data: t;
-        clicked => { root.picked(t.id); }
+    background: root.tonal ? Media.primary-container : Media.on-surface.with-alpha(0.1);
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-top-left-radius: parent.border-top-left-radius;
+        border-bottom-left-radius: parent.border-bottom-left-radius;
+        border-top-right-radius: parent.border-top-right-radius;
+        border-bottom-right-radius: parent.border-bottom-right-radius;
+        background: Media.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+    }
+    Ripple {
+        // The largest corner keeps it inside the segment.
+        border-radius: root.first || root.last ? root.outer : root.inner;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+        tint: Media.on-surface;
+    }
+    if root.icon != "" : Icon {
+        icon: root.icon;
+        size: 20px;
+        color: root.tonal ? Media.on-primary-container : Media.on-surface;
+    }
+    if root.icon == "" : Text {
+        text: root.text;
+        color: root.tonal ? Media.on-primary-container : Media.on-surface;
+        font-size: Type.label-large;
+        font-weight: Type.medium;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }
 
 export component TrackMenu inherits Rectangle {
     in property <bool> open;
-    in property <[TrackItem]> audio;
-    in property <[TrackItem]> subs;
-    callback pick-audio(int);
-    callback pick-sub(int);
+    in property <string> title;
+    in property <[TrackItem]> items;
+    // Subtitle timing offset (shown when `offset` is set).
+    in property <bool> offset;
+    in property <string> delay-text;
+    in property <bool> delay-zero: true;
+    callback pick(int);
+    callback delay-step(float);
+    callback delay-reset();
     out property <bool> hovered: ta.has-hover;
-    // An audio column appears only when there is something to choose.
-    property <bool> show-audio: root.audio.length > 1;
-    property <int> rows: max(root.show-audio ? root.audio.length : 0, root.subs.length);
-    width: (root.show-audio ? 2 : 1) * 280px + (root.show-audio ? 8px : 0) + 16px;
-    height: min(36px + root.rows * 58px + 16px, 560px);
+    property <length> list-h: min(root.items.length * 58px, 380px);
+    width: 320px;
+    height: 8px + 40px + root.list-h + (root.offset ? 116px : 0px) + 8px;
     border-radius: Shape.extra-large;
     background: Media.container;
     clip: true;
-    // Spring in: slide up and fade.
     opacity: root.open ? 1 : 0;
     visible: self.opacity > 0.01;
     animate opacity { duration: Motion.effects-fast; easing: Easing.effects-fast; }
     accessible-role: AccessibleRole.groupbox;
-    accessible-label: "Zvuk a titulky";
+    accessible-label: root.title;
 
     ta := TouchArea { }
+    Text {
+        x: 20px;
+        y: 8px;
+        height: 40px;
+        text: root.title;
+        color: Media.on-surface-variant;
+        font-size: Type.title-small;
+        font-weight: Type.medium;
+        vertical-alignment: center;
+    }
     Flickable {
         x: 8px;
-        y: 8px;
+        y: 48px;
         width: parent.width - 16px;
-        height: parent.height - 16px;
-        content-height: cols.preferred-height;
-        cols := HorizontalLayout {
-            spacing: 8px;
+        height: root.list-h;
+        content-height: list.preferred-height;
+        list := VerticalLayout {
+            spacing: 2px;
             alignment: start;
-            if root.show-audio : TrackColumn {
-                title: "Zvuk";
-                items: root.audio;
-                picked(id) => { root.pick-audio(id); }
+            for t in root.items : TrackRow {
+                data: t;
+                clicked => { root.pick(t.id); }
             }
-            TrackColumn {
-                title: "Titulky";
-                items: root.subs;
-                picked(id) => { root.pick-sub(id); }
+        }
+    }
+    if root.offset : VerticalLayout {
+        x: 16px;
+        y: 48px + root.list-h + 8px;
+        width: parent.width - 32px;
+        height: 104px;
+        alignment: start;
+        spacing: 10px;
+        Rectangle {
+            height: 1px;
+            background: Media.on-surface.with-alpha(0.12);
+        }
+        HorizontalLayout {
+            height: 32px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Posun titulkov";
+                color: Media.on-surface;
+                font-size: Type.body-large;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.delay-text;
+                color: root.delay-zero ? Media.on-surface-variant : Media.primary;
+                font-size: Type.title-medium;
+                font-weight: Type.medium;
+                vertical-alignment: center;
+                accessible-role: AccessibleRole.text;
+                accessible-label: "Posun titulkov " + root.delay-text;
+            }
+        }
+        HorizontalLayout {
+            spacing: 2px;
+            Segment {
+                first: true;
+                text: "−0,5";
+                label: "Titulky skôr o 0,5 s";
+                clicked => { root.delay-step(-0.5); }
+            }
+            Segment {
+                text: "−0,1";
+                label: "Titulky skôr o 0,1 s (Z)";
+                clicked => { root.delay-step(-0.1); }
+            }
+            Segment {
+                icon: Icons.reset;
+                label: "Zrušiť posun";
+                tonal: !root.delay-zero;
+                clicked => { root.delay-reset(); }
+            }
+            Segment {
+                text: "+0,1";
+                label: "Titulky neskôr o 0,1 s (X)";
+                clicked => { root.delay-step(0.1); }
+            }
+            Segment {
+                last: true;
+                text: "+0,5";
+                label: "Titulky neskôr o 0,5 s";
+                clicked => { root.delay-step(0.5); }
             }
         }
     }

@@ -9,6 +9,52 @@ import { Theme, Media, State, Type, Shape, Motion, Easing } from "tokens.slint";
 import { Icons } from "icons.slint";
 
 // Keyboard focus indicator: 3px outline, 2px outside the component.
+// Test aid (ACINEMA_PRESS_ALL): shows every ripple as if pressed.
+export global RippleDebug {
+    in-out property <bool> all;
+}
+
+// Press ripple: the owner's shape grows from the press point to full size
+// and fades on release. It never spills past rounded corners, unlike a
+// clipped circle (Slint's clip ignores border-radius).
+// Set `border-radius` to the owner's radius.
+export component Ripple inherits Rectangle {
+    in property <bool> pressed;
+    in property <length> px;
+    in property <length> py;
+    in property <color> tint: Theme.on-surface;
+    accessible-role: none;
+    property <float> grow: 0;
+    property <float> alpha: 0;
+    property <length> cx: clamp(root.px, 0px, root.width);
+    property <length> cy: clamp(root.py, 0px, root.height);
+    fill := Rectangle {
+        x: root.cx * (1 - root.grow);
+        y: root.cy * (1 - root.grow);
+        width: root.width * root.grow;
+        height: root.height * root.grow;
+        // The owner's shape scaled about the press point: for a convex shape
+        // that always lies inside it.
+        border-radius: root.border-radius * root.grow;
+        background: root.tint;
+        opacity: root.alpha;
+    }
+    states [
+        down when root.pressed || RippleDebug.all : {
+            grow: 1;
+            alpha: State.pressed;
+            in {
+                animate grow { duration: Motion.ripple; easing: ease-out; }
+                animate alpha { duration: 60ms; }
+            }
+            out {
+                animate alpha { duration: Motion.medium2; easing: ease-out; }
+                animate grow { delay: Motion.medium2; duration: 0ms; }
+            }
+        }
+    ]
+}
+
 export component FocusRing inherits Rectangle {
     in property <length> radius;
     in property <color> tint: Theme.secondary;
@@ -337,8 +383,15 @@ export component Button inherits Rectangle {
     Rectangle {
         border-radius: parent.border-radius;
         background: root.content.with-alpha(
-            !root.active ? 0 : ta.pressed ? State.pressed : ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+            !root.active ? 0 : ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
         animate background { duration: Motion.short2; }
+    }
+    Ripple {
+        border-radius: parent.border-radius;
+        pressed: root.active && ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+        tint: root.content;
     }
     row := HorizontalLayout {
         x: root.pad - (root.icon != "" || root.busy ? 8px : 0px);
@@ -450,8 +503,15 @@ export component IconButton inherits Rectangle {
         Rectangle {
             border-radius: parent.border-radius;
             background: root.content.with-alpha(
-                !root.enabled ? 0 : ta.pressed ? State.pressed : ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+                !root.enabled ? 0 : ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
             animate background { duration: Motion.short2; }
+        }
+        Ripple {
+            border-radius: parent.border-radius;
+            pressed: root.enabled && ta.pressed;
+            px: ta.pressed-x - circle.x;
+            py: ta.pressed-y - circle.y;
+            tint: root.content;
         }
         if root.icon != "" : Icon {
             icon: root.icon;
@@ -513,6 +573,145 @@ export component IconButton inherits Rectangle {
 }
 
 // Selector switch; takes effect immediately.
+// M3 Expressive slider (XS: 16 px track). The handle is a 4 px bar that
+// narrows while dragged, with a 6 px gap to both track segments; a stop dot
+// marks the end. Wheel, arrows, Home/End and PageUp/PageDown change it.
+export component ExpressiveSlider inherits Rectangle {
+    in property <float> value;
+    in property <float> maximum: 100;
+    in property <float> step: 5;
+    in property <length> track: 16px;
+    in property <color> active: Theme.primary;
+    in property <color> inactive: Theme.secondary-container;
+    in property <string> label;
+    in property <string> value-text;
+    out property <bool> hovered: ta.has-hover || ta.pressed;
+    callback changed(float);
+    height: 44px;
+    min-width: 96px;
+    forward-focus: fs;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value-text;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.set(root.value + root.step); }
+    accessible-action-decrement => { root.set(root.value - root.step); }
+
+    property <float> frac: root.maximum > 0 ? clamp(root.value / root.maximum, 0, 1) : 0;
+    property <length> handle-w: ta.pressed ? 2px : 4px;
+    property <length> gap: 6px;
+    property <length> hx: (root.width - 4px) * root.frac;
+    property <length> outer: root.track / 2;
+
+    function set(v: float) {
+        root.changed(clamp(v, 0, root.maximum));
+    }
+    function at(x: length) {
+        root.set(clamp((x - 2px) / max(1px, root.width - 4px), 0, 1) * root.maximum);
+    }
+
+    // Active segment.
+    Rectangle {
+        x: 0;
+        y: (root.height - root.track) / 2;
+        width: max(0px, root.hx - root.gap);
+        height: root.track;
+        border-top-left-radius: root.outer;
+        border-bottom-left-radius: root.outer;
+        border-top-right-radius: 2px;
+        border-bottom-right-radius: 2px;
+        background: root.active;
+    }
+    // Inactive segment with the stop indicator.
+    Rectangle {
+        x: root.hx + 4px + root.gap;
+        y: (root.height - root.track) / 2;
+        width: max(0px, root.width - self.x);
+        height: root.track;
+        border-top-left-radius: 2px;
+        border-bottom-left-radius: 2px;
+        border-top-right-radius: root.outer;
+        border-bottom-right-radius: root.outer;
+        background: root.inactive;
+        if self.width > 12px : Rectangle {
+            x: parent.width - 4px - (root.track - 4px) / 2;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.active;
+        }
+    }
+    // Handle.
+    Rectangle {
+        x: root.hx + (4px - root.handle-w) / 2;
+        y: 0;
+        width: root.handle-w;
+        height: root.height;
+        border-radius: 2px;
+        background: root.active;
+        animate width { duration: Motion.short2; }
+    }
+    if fs.has-focus : FocusRing {
+        x: root.hx - 6px;
+        width: 16px;
+        radius: 8px;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                root.at(self.mouse-x);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.at(self.mouse-x);
+            }
+        }
+        scroll-event(ev) => {
+            if ev.delta-y > 0 {
+                root.set(root.value + root.step);
+            } else if ev.delta-y < 0 {
+                root.set(root.value - root.step);
+            }
+            accept
+        }
+    }
+    fs := FocusScope {
+        x: 0;
+        width: 0;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.set(root.value + root.step);
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.set(root.value - root.step);
+                return accept;
+            }
+            if event.text == Key.PageUp {
+                root.set(root.value + root.maximum / 10);
+                return accept;
+            }
+            if event.text == Key.PageDown {
+                root.set(root.value - root.maximum / 10);
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.set(0);
+                return accept;
+            }
+            if event.text == Key.End {
+                root.set(root.maximum);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
 export component Switch inherits Rectangle {
     in-out property <bool> checked;
     in property <string> label;
@@ -682,14 +881,19 @@ export component SegmentedButton inherits Rectangle {
 
 // Outlined text field with a persistent (floating) label, supporting text and
 // an error state that adds an icon and message, not only a color.
+// Filled text field, Expressive: a tonal container without an outline that
+// rounds into a pill while focused. Optional leading icon; the label sits
+// above the text once there is text or focus; a clear button on the right.
 export component TextField inherits VerticalLayout {
     in property <string> label;
     in property <string> placeholder;
     in property <string> supporting;
     in property <string> error;
+    in property <string> leading-icon;
     in property <bool> password;
+    in property <bool> clearable: true;
     in property <bool> enabled: true;
-    // Color behind the field, used to cut the floating label out of the outline.
+    // Surface the field sits on; the container is drawn one step above it.
     in property <color> container: Theme.surface;
     in-out property <string> text <=> input.text;
     callback accepted(string);
@@ -697,7 +901,9 @@ export component TextField inherits VerticalLayout {
     property <bool> floated: root.focused || root.text != "";
     property <bool> revealed;
     property <bool> has-error: root.error != "";
-    property <length> trailing: root.password || root.has-error ? 48px : 0px;
+    property <bool> show-clear: root.clearable && root.enabled && root.text != "" && !root.password;
+    property <length> lead: root.leading-icon != "" ? 52px : 16px;
+    property <length> trail: root.password || root.show-clear ? 52px : root.has-error ? 44px : 16px;
     spacing: 4px;
     forward-focus: input;
 
@@ -707,12 +913,17 @@ export component TextField inherits VerticalLayout {
 
     box := Rectangle {
         height: 56px;
-        border-radius: Shape.extra-small;
-        border-width: root.focused || root.has-error ? 2px : 1px;
-        border-color: !root.enabled ? Theme.on-surface.with-alpha(State.disabled-container)
-            : root.has-error ? Theme.error
-            : root.focused ? Theme.primary
-            : box-ta.has-hover ? Theme.on-surface : Theme.outline;
+        border-radius: root.focused ? self.height / 2 : Shape.large;
+        animate border-radius { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+        background: !root.enabled ? Theme.on-surface.with-alpha(0.04)
+            : root.container == Theme.surface-container-high ? Theme.surface-container-highest
+            : Theme.surface-container-high;
+        border-width: root.has-error ? 2px : root.focused ? 2px : 0px;
+        border-color: root.has-error ? Theme.error : Theme.primary;
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: Theme.on-surface.with-alpha(box-ta.has-hover && !root.focused && root.enabled ? State.hover : 0);
+        }
 
         box-ta := TouchArea {
             mouse-cursor: MouseCursor.text;
@@ -742,9 +953,30 @@ export component TextField inherits VerticalLayout {
                 }
             }
         }
-        clip-area := Rectangle {
+        if root.leading-icon != "" : Icon {
             x: 16px;
-            width: parent.width - 32px - root.trailing + (root.trailing > 0 ? 12px : 0px);
+            icon: root.leading-icon;
+            color: root.has-error ? Theme.error : root.focused ? Theme.primary : Theme.on-surface-variant;
+        }
+        // Label: centred while empty, small above the text otherwise.
+        Text {
+            x: root.lead;
+            y: root.floated ? 8px : (parent.height - self.height) / 2;
+            width: parent.width - root.lead - root.trail;
+            animate y { duration: Motion.short4; easing: Easing.standard; }
+            text: root.label;
+            color: !root.enabled ? Theme.on-surface.with-alpha(State.disabled-content)
+                : root.has-error ? Theme.error
+                : root.focused ? Theme.primary : Theme.on-surface-variant;
+            font-size: root.floated ? Type.label-medium : Type.body-large;
+            overflow: elide;
+            accessible-role: none;
+        }
+        clip-area := Rectangle {
+            x: root.lead;
+            y: 22px;
+            width: parent.width - root.lead - root.trail;
+            height: 28px;
             clip: true;
             if root.text == "" && root.focused : Text {
                 width: 100%;
@@ -763,6 +995,9 @@ export component TextField inherits VerticalLayout {
                 vertical-alignment: center;
                 single-line: true;
                 enabled: root.enabled;
+                // Hidden (not just empty) while the label is centred, so the
+                // caret never shows through it.
+                opacity: root.floated ? 1 : 0;
                 color: root.enabled ? Theme.on-surface : Theme.on-surface.with-alpha(State.disabled-content);
                 font-size: Type.body-large;
                 selection-background-color: Theme.primary.with-alpha(0.4);
@@ -781,31 +1016,23 @@ export component TextField inherits VerticalLayout {
                 accepted => { root.accepted(self.text); }
             }
         }
-        // Floating label; its background cuts it out of the outline.
-        label-box := Rectangle {
-            x: root.floated ? 12px : 16px;
-            y: root.floated ? -8px : (parent.height - 24px) / 2;
-            width: label-text.preferred-width + (root.floated ? 8px : 0px);
-            height: root.floated ? 16px : 24px;
-            background: root.floated ? root.container : transparent;
-            animate y, x { duration: Motion.short4; easing: Easing.standard; }
-            label-text := Text {
-                text: root.label;
-                color: !root.enabled ? Theme.on-surface.with-alpha(State.disabled-content)
-                    : root.has-error ? Theme.error
-                    : root.focused ? Theme.primary : Theme.on-surface-variant;
-                font-size: root.floated ? Type.body-small : Type.body-large;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-        }
         if root.password : IconButton {
             x: parent.width - self.width - 4px;
             icon: root.revealed ? Icons.eye-off : Icons.eye;
             label: root.revealed ? "Skryť" : "Zobraziť";
             clicked => { root.revealed = !root.revealed; }
         }
-        if root.has-error && !root.password : Icon {
+        if root.show-clear : IconButton {
+            x: parent.width - self.width - 4px;
+            icon: Icons.clear;
+            label: "Vymazať";
+            tab-stop: false;
+            clicked => {
+                root.text = "";
+                input.focus();
+            }
+        }
+        if root.has-error && !root.password && !root.show-clear : Icon {
             x: parent.width - 36px;
             icon: Icons.error;
             color: Theme.error;
@@ -823,8 +1050,6 @@ export component TextField inherits VerticalLayout {
         }
     }
 }
-
-// Search bar: hint text, leading search icon, trailing clear action.
 export component SearchBar inherits Rectangle {
     in property <string> hint;
     in-out property <string> text <=> input.text;
@@ -891,7 +1116,7 @@ export component SearchBar inherits Rectangle {
     }
     if root.text != "" : IconButton {
         x: parent.width - self.width - 4px;
-        icon: Icons.close;
+        icon: Icons.clear;
         label: "Vymazať";
         clicked => {
             root.text = "";
@@ -939,7 +1164,14 @@ export component RailItem inherits Rectangle {
         Rectangle {
             border-radius: parent.border-radius;
             background: (root.selected ? Theme.on-secondary-container : Theme.on-surface).with-alpha(
-                ta.pressed ? State.pressed : ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+                ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+        }
+        Ripple {
+            border-radius: parent.border-radius;
+            pressed: ta.pressed;
+            px: ta.pressed-x - indicator.x;
+            py: ta.pressed-y - indicator.y;
+            tint: root.selected ? Theme.on-secondary-container : Theme.on-surface;
         }
         Icon {
             x: root.expanded ? 16px : (parent.width - self.width) / 2;

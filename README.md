@@ -66,16 +66,27 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   a pozadia má kontrast aspoň 4,5 : 1. Prehrávač je vždy tmavý, lebo leží na videu.
 - **Kde je Expressive:**
   - **Domov:** hlavná akcia je veľké tlačidlo, ktorého rohy sa pri stlačení zhranatia.
-  - **Navigačná lišta:** M3 Expressive navigation rail, zbalená má 96 px. Tlačidlo menu ju
-    s pružinovým pohybom rozbalí na 240 px s ikonou a textom vedľa seba a stav sa uloží.
-    Indikátor vybranej položky sa roztiahne od ikony.
+  - **Navigačná lišta:** M3 Expressive navigation rail (96 px). Hore je tonálne tlačidlo
+    hľadania (zaoblený štvorec, pri stlačení sa zaokrúhli), indikátor vybranej položky sa
+    roztiahne od ikony.
+  - **Hľadanie:** tlačidlo v lište, `/` alebo Ctrl+K otvorí panel s poľom, ktorý sa
+    s pružinou rozšíri o výsledky už počas písania (plagát, názov, rok, typ; zo všetkých
+    katalógov s hľadaním). Šípky vyberajú, Enter otvorí výber alebo celú stránku výsledkov.
+  - **Stlačenie:** všetky tlačidlá, riadky a karty majú ripple: tvar prvku narastie z miesta
+    kliknutia a vybledne. Vždy zostane vnútri tvaru (orezanie v Slinte nerešpektuje
+    zaoblené rohy, preto to nie je orezaný kruh).
   - **Prehrávač:** pod tenkým posuvníkom sú ovládacie prvky v pilulkách. Vľavo je široké
     svetlé play/pause tlačidlo (pri pauze okrúhle, pri prehrávaní hranatejšie, mení sa aj
-    ikona a názov), ±10 s a čas. Vpravo je zvuk (posuvník hlasitosti sa vysunie pri prejdení
-    myšou), menu zvuku a titulkov, rýchlosť a celá obrazovka.
-  - **Menu zvuku a titulkov:** nad pravou pilulkou, stĺpec „Zvuk“ (len ak má video viac
-    stôp, napr. dabing) a „Titulky“ s jazykom, názvom, kodekom a kanálmi. Vybraná stopa je
-    plná pilulka s fajkou.
+    ikona a názov), ±10 s a čas. Vpravo je zvuk, zvuková stopa, titulky, rýchlosť a celá
+    obrazovka.
+  - **Hlasitosť:** panel nad pravou pilulkou s hrubým Expressive sliderom (16 px dráha,
+    úzka rukoväť s medzerou, bod na konci). Ukáže sa pri prejdení myšou na zvuk a na chvíľu
+    aj po zmene hlasitosti klávesmi. Ovláda sa ťahaním, kolieskom aj šípkami.
+  - **Zvuková stopa a titulky:** dve samostatné menu nad tlačidlom, ktoré ich otvorilo
+    (jazyk, názov, kodek, kanály). Vybraná stopa je plná pilulka s fajkou; riadky sa pri
+    výbere len aktualizujú, takže výber aj ripple sú animované. Menu titulkov má aj posun
+    titulkov (spojená skupina −0,5 / −0,1 / zrušiť / +0,1 / +0,5 s); posun sa pri novom
+    súbore vynuluje.
   - **Náhľad na posuvníku:** pri prechode myšou ukáže snímku z daného času (zaoblená karta
     nad časom).
   - **Zdroje:** karty s veľkým odznakom kvality (4K / 1080p / 720p), štítkami (DV, HDR10+,
@@ -85,7 +96,9 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
     prehrať.
   - **Prechody a načítavanie:** prechod na detail s pružinovým pohybom a morfujúci
     `LoadingIndicator` pri čakaní bez obsahu.
-- **Kde je pokojné:** nastavenia, polia a snackbar. Zostávajú pri
+- **Polia:** vyplnené tonálne polia bez obrysu s ikonou (odkaz, kľúč), malým popisom nad
+  textom a tlačidlom na vymazanie; pri fokuse sa zaoblia do pilulky.
+- **Kde je pokojné:** nastavenia a snackbar. Zostávajú pri
   štandardnom M3 a krátkych prechodoch, ako odporúča Expressive „intensity budget“.
 - **Pohyb:** pružinové krivky z M3 Expressive motion scheme (`spatial-*` pre polohu, veľkosť
   a tvar, `effects-*` pre farbu a priehľadnosť). Ak sú vo Windows vypnuté animačné efekty,
@@ -113,14 +126,19 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
 | `ACINEMA_VSYNC=dwm` | Časovanie snímok podľa kompozítora (`DwmFlush`) namiesto vsyncu ovládača |
 | `ACINEMA_DATA_DIR` | Iný priečinok s nastaveniami (testy tak nemenia tvoj profil) |
 | `ACINEMA_NO_ACTIVATE` | Okno sa otvorí mimo obrazovky a bez kradnutia klávesnice (automatické testy) |
-| `ACINEMA_OPEN_TRACKS` | Po načítaní stôp otvorí menu zvuku a titulkov (test) |
+| `ACINEMA_OPEN_TRACKS` | Po načítaní stôp otvorí menu titulkov (test) |
+| `ACINEMA_SNAPSHOTS` + `ACINEMA_SNAPSHOT_AT` | Uloží obsah okna ako PNG do priečinka v zadaných sekundách, napr. `8,12`; funguje aj mimo obrazovky (test) |
+| `ACINEMA_QUICK` | Po štarte otvorí hľadanie a zadá text (test) |
+| `ACINEMA_PRESS_ALL` | Po zadaných sekundách ukáže všetky ripple efekty ako stlačené (test) |
+| `ACINEMA_PEEK_VOLUME` | S `play:<url>`: po zadaných sekundách stíši o 5 %, čo ukáže panel hlasitosti (test) |
 | `ACINEMA_PREVIEW_AT` | S `play:<url>`: vyžiada náhľady posuvníka pre zadané sekundy, napr. `30,200` (test) |
 | `ACINEMA_PREVIEW_DUMP` | Priečinok, kam sa uložia náhľady posuvníka ako PNG (test) |
 | `ACINEMA_MPV_OPTS` | Doplnkové voľby mpv `kľúč=hodnota,kľúč=hodnota` (vývoj) |
 
 ## Ovládanie prehrávača
 
-Medzerník / K: pauza · ←/→: ±10 s · ↑/↓: hlasitosť · M: stlmiť · T: menu zvuku a titulkov ·
+Medzerník / K: pauza · ←/→: ±10 s · ↑/↓: hlasitosť · M: stlmiť · T: menu titulkov ·
+Z / X: titulky skôr / neskôr o 0,1 s ·
 C: ďalšie titulky (vypnuté → každá stopa → vypnuté) · A: ďalšia zvuková stopa · F alebo F11: celá obrazovka · Esc: ukončiť celú obrazovku /
 späť · dvojklik: celá obrazovka · F3: HUD. Tlačidlo rýchlosti prepína 1× → 1,25× → 1,5× → 2× →
 0,5× → 0,75×.
