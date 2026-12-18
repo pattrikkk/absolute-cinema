@@ -66,9 +66,11 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   a pozadia má kontrast aspoň 4,5 : 1. Prehrávač je vždy tmavý, lebo leží na videu.
 - **Kde je Expressive:**
   - **Domov:** hlavná akcia je veľké tlačidlo, ktorého rohy sa pri stlačení zhranatia.
-  - **Navigačná lišta:** M3 Expressive navigation rail. Hore je menu, ktoré ju s pružinou
-    rozbalí z 96 na 220 px (stav sa uloží), pod ním FAB hľadania: zaoblený štvorec, ktorý sa
-    pri otvorenom hľadaní zmení na kruh, v rozbalenej lište na pilulku s textom.
+  - **Navigačná lišta:** M3 Expressive navigation rail (96 px). Hore je FAB hľadania:
+    zaoblený štvorec, ktorý sa pri otvorenom hľadaní zmení na kruh. Rozbaľovanie lišty
+    (220 px s textami) je v kóde pripravené, tlačidlo menu je zatiaľ skryté.
+  - **Baner:** pozadie banera pokračuje pod ďalším radom, takže „Pokračovať v pozeraní“
+    začína na jeho vyblednutom spodku, bez prázdneho miesta.
   - **Katalóg:** rady plagátov v zaoblenej maske (28 px). Šírka položiek sa vždy vypočíta
     tak, aby sa do radu zmestil celý počet, a šípky posúvajú o celé strany, takže na okraji
     nie je nikdy orezaná položka.
@@ -152,6 +154,7 @@ seriáli sa do „Pokračovať“ dostane ďalšia epizóda.
 | `ACINEMA_SMOKE` | Automatický test: posúva domovskú obrazovku, otvorí titul, prehrá ukážku, pretáča, loguje výkon a záseky, skončí |
 | `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `continue` otvorí prvú položku „Pokračovať“, `menu` jej menu, `import-nuvio` spustí import; `play:<url>` rovno prehrá adresu (pre vývoj) |
 | `ACINEMA_THEME` | `light` alebo `dark`: vynúti tému bez uloženia (pre vývoj) |
+| `ACINEMA_SIZE` | `ŠxV`, napr. `1600x880`: logická veľkosť okna (pre vývoj) |
 | `ACINEMA_LANG` | `sk` alebo `en`: jazyk pre tento beh bez uloženia (pre vývoj) |
 | `ACINEMA_OPEN_TRACKS` | po načítaní stôp otvorí menu titulkov; `audio` otvorí menu zvukových stôp (pre vývoj) |
 | `ACINEMA_PLUGIN_LOG` | Vypisuje `console.log` pluginov a chyby ich JS úloh |

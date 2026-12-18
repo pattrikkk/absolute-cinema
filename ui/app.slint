@@ -349,29 +349,34 @@ component ShelfStrip inherits Rectangle {
 
 component HeroBanner inherits Rectangle {
     in property <length> pad;
-    clip: true;
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: Home.hero-backdrop;
-        image-fit: cover;
-        opacity: Home.hero-loaded ? 1 : 0;
-        animate opacity { duration: Motion.long2; }
-    }
-    // Scrims in the surface color keep the text readable in both themes.
-    Rectangle {
-        background: @linear-gradient(90deg, Theme.surface 0%, Theme.surface.with-alpha(0.75) 34%, Theme.surface.with-alpha(0) 66%);
-    }
-    Rectangle {
-        background: @linear-gradient(0deg, Theme.surface 0%, Theme.surface.with-alpha(0) 42%);
+    // The backdrop runs on below the row, under the next one.
+    in property <length> image-height: root.height;
+    backdrop := Rectangle {
+        y: 0;
+        height: root.image-height;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Home.hero-backdrop;
+            image-fit: cover;
+            opacity: Home.hero-loaded ? 1 : 0;
+            animate opacity { duration: Motion.long2; }
+        }
+        // Scrims in the surface color keep the text readable in both themes.
+        Rectangle {
+            background: @linear-gradient(90deg, Theme.surface 0%, Theme.surface.with-alpha(0.75) 34%, Theme.surface.with-alpha(0) 66%);
+        }
+        Rectangle {
+            background: @linear-gradient(0deg, Theme.surface 0%, Theme.surface.with-alpha(0.85) 22%, Theme.surface.with-alpha(0) 55%);
+        }
     }
     VerticalLayout {
         x: root.pad;
-        y: max(56px, root.height * 0.24);
+        y: 48px;
         width: min(640px, root.width * 0.48);
-        height: root.height - self.y - 56px;
+        height: root.height - self.y - 24px;
         spacing: 12px;
-        alignment: start;
+        alignment: end;
         Text {
             text: Home.hero-title;
             // Flexible type: the largest role only when there is room for it.
@@ -699,7 +704,10 @@ component ShelfRow inherits Rectangle {
     in property <length> top-inset;
     in property <string> tab;
     callback reveal();
-    property <length> hero-h: clamp(view-w * 0.5, 420px, max(420px, view-h * 0.8));
+    // The hero's backdrop is taller than its row: the next row (Continue
+    // watching) starts over the backdrop's faded bottom instead of below it.
+    property <length> hero-img-h: clamp(view-w * 0.45, 420px, max(420px, view-h * 0.72));
+    property <length> hero-h: root.hero-img-h * 0.74;
     // Continue watching: wide items, a whole number of them per row.
     property <int> wide-cols: max(2, floor(root.cols / 2));
     property <length> wide-w: (root.view-w - 2 * root.pad - (root.wide-cols - 1) * root.gap) / root.wide-cols;
@@ -710,6 +718,7 @@ component ShelfRow inherits Rectangle {
 
     if root.shelf.kind == 1 : HeroBanner {
         pad: root.pad;
+        image-height: root.hero-img-h;
     }
     header := VerticalLayout {
         visible: root.shelf.kind == 2;
@@ -1824,20 +1833,12 @@ export component AppWindow inherits Window {
             animate background { duration: Motion.effects-default; easing: Easing.effects-default; }
             accessible-role: navigation;
             accessible-label: @tr("Hlavná navigácia");
+            // The menu button (expand/collapse) is left out for now; the rail
+            // stays collapsed.
             VerticalLayout {
-                padding-top: 12px;
+                padding-top: 24px;
                 padding-bottom: 24px;
                 spacing: 4px;
-                Rectangle {
-                    height: 48px;
-                    IconButton {
-                        x: 24px;
-                        icon: root.rail-expanded ? Icons.menu-open : Icons.menu;
-                        label: root.rail-expanded ? @tr("Zbaliť navigáciu") : @tr("Rozbaliť navigáciu");
-                        clicked => { root.set-rail-expanded(!root.rail-expanded); }
-                    }
-                }
-                Rectangle { height: 4px; }
                 Rectangle {
                     height: 56px;
                     RailSearchButton {

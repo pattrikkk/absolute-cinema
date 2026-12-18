@@ -34,7 +34,8 @@ thread_local! {
 }
 
 pub fn install(ui: &crate::AppWindow) {
-    ui.set_rail_expanded(store::get().rail_expanded);
+    // The expand button is hidden for now, so the rail always starts collapsed.
+    ui.set_rail_expanded(false);
     ui.on_set_rail_expanded(|expanded| {
         store::update(|s| s.rail_expanded = expanded);
         with_ui(|ui| ui.set_rail_expanded(expanded));

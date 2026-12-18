@@ -220,6 +220,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lang = std::env::var("ACINEMA_LANG").unwrap_or_else(|_| i18n::initial_language());
     i18n::set_language(&lang);
     ui.set_language(lang.into());
+    // Test aid: ACINEMA_SIZE=WxH sets the window's logical size.
+    if let Some((w, h)) = std::env::var("ACINEMA_SIZE").ok().and_then(|v| {
+        let (w, h) = v.split_once('x')?;
+        Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
+    }) {
+        ui.window().set_size(slint::LogicalSize::new(w, h));
+    }
     ui.on_set_language(|lang| {
         store::update(|s| s.language = lang.to_string());
         i18n::set_language(&lang);
