@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { LineEdit, ListView, ScrollView, Switch, Palette } from "std-widgets.slint";
+// Screens. Layout: a navigation rail for the top-level destinations (Domov,
+// Filmy, Seriály, Hľadať, Nastavenia) and the content beside it; the player
+// takes the whole window. Colors, type, shape and motion come from
+// tokens.slint, controls from components.slint.
+import { ListView, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, Media, State, Type, Shape, Motion, Easing, Icons } from "tokens.slint";
+import {
+    FocusRing, Icon, CircularProgress, LinearProgress, LoadingIndicator, Button, IconButton, Switch,
+    SegmentedButton, TextField, SearchBar, RailItem, Divider, Snackbar
+} from "components.slint";
+
+export { Motion }
 
 export struct Card {
     shelf: int,
@@ -77,364 +88,193 @@ export global Home {
     callback range(int, int, int);
     callback open(int, int);
     callback hero-open();
+    callback open-settings();
 }
 
-global Theme {
-    out property <color> bg: #0c0d12;
-    out property <color> surface: #161821;
-    out property <color> surface-hi: #232635;
-    out property <color> text: #f2f3f7;
-    out property <color> muted: #979db0;
-    out property <color> accent: #8b6cff;
-    out property <color> accent-hi: #a18aff;
-    out property <color> danger: #ff8fa3;
-    out property <length> radius: 10px;
-}
-
-global Icons {
-    out property <string> play: "M8 5 L19 12 L8 19 Z";
-    out property <string> pause: "M6 5 L10 5 L10 19 L6 19 Z M14 5 L18 5 L18 19 L14 19 Z";
-    out property <string> back: "M15 5 L8 12 L15 19";
-    out property <string> left: "M15 4 L7 12 L15 20";
-    out property <string> right: "M9 4 L17 12 L9 20";
-    out property <string> settings: "M4 7 L20 7 M4 17 L20 17 M9 4 L9 10 M15 14 L15 20";
-    out property <string> fullscreen: "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15";
-    out property <string> windowed: "M9 4 L9 9 L4 9 M20 9 L15 9 L15 4 M15 20 L15 15 L20 15 M4 15 L9 15 L9 20";
-    out property <string> volume: "M3 9 L7 9 L12 5 L12 19 L7 15 L3 15 Z";
-}
-
-component Pill inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    callback clicked;
-    height: 34px;
-    width: label.preferred-width + 30px;
-    border-radius: 17px;
-    background: active ? Theme.accent : (ta.has-hover ? Theme.surface-hi : Theme.surface);
-    animate background { duration: 120ms; }
-    label := Text {
-        text: root.text;
-        color: Theme.text;
-        font-size: 14px;
-        font-weight: root.active ? 600 : 400;
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component Btn inherits Rectangle {
-    in property <string> text;
-    in property <string> icon;
-    in property <bool> primary;
-    in property <bool> small;
-    in property <bool> enabled: true;
-    callback clicked;
-    height: small ? 34px : 46px;
-    width: max(small ? 80px : 120px, row.preferred-width + (small ? 26px : 44px));
-    border-radius: self.height / 2;
-    opacity: enabled ? 1 : 0.5;
-    background: primary
-        ? (ta.has-hover ? Theme.accent-hi : Theme.accent)
-        : (ta.has-hover ? #ffffff30 : #ffffff1c);
-    animate background { duration: 120ms; }
-    row := HorizontalLayout {
-        alignment: center;
-        spacing: 8px;
-        if root.icon != "" : VerticalLayout {
-            alignment: center;
-            Path {
-                width: root.small ? 14px : 18px;
-                height: root.small ? 14px : 18px;
-                viewbox-width: 24;
-                viewbox-height: 24;
-                commands: root.icon;
-                fill: Theme.text;
-            }
-        }
-        Text {
-            text: root.text;
-            color: Theme.text;
-            font-size: root.small ? 13px : 15px;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component IconButton inherits Rectangle {
-    in property <string> icon;
-    in property <string> label;
-    in property <bool> stroke-icon;
-    in property <length> size: 44px;
-    out property <bool> hovered: ta.has-hover;
-    callback clicked;
-    width: size;
-    height: size;
-    border-radius: size / 2;
-    background: ta.pressed ? #ffffff33 : (ta.has-hover ? #ffffff1f : transparent);
-    if root.label == "" : Path {
-        width: root.size * 0.5;
-        height: root.size * 0.5;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: root.icon;
-        fill: root.stroke-icon ? transparent : Theme.text;
-        stroke: root.stroke-icon ? Theme.text : transparent;
-        stroke-width: root.stroke-icon ? 2.2px : 0px;
-    }
-    if root.label != "" : Text {
-        text: root.label;
-        color: Theme.text;
-        font-size: 13px;
-        font-weight: 700;
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component NavLink inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    callback clicked;
-    width: label.preferred-width;
-    label := Text {
-        text: root.text;
-        color: root.active ? Theme.text : (ta.has-hover ? #e4e5ec : #a9adbd);
-        font-size: 15px;
-        font-weight: root.active ? 700 : 500;
-        vertical-alignment: center;
-    }
-    if root.active : Rectangle {
-        y: parent.height - 18px;
-        height: 2px;
-        background: Theme.accent;
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component NavBar inherits Rectangle {
-    in property <string> tab;
-    in property <bool> solid;
-    in-out property <string> search-text;
-    callback select(string);
-    callback search(string);
-    callback settings();
-    height: 68px;
-    background: root.solid ? #0c0d12f4 : #0c0d1200;
-    animate background { duration: 200ms; }
-    if !root.solid : Rectangle {
-        background: @linear-gradient(180deg, #000000a8 0%, #00000000 100%);
-    }
-    HorizontalLayout {
-        padding-left: 48px;
-        padding-right: 36px;
-        spacing: 26px;
-        HorizontalLayout {
-            Text {
-                text: "Absolute";
-                color: Theme.accent;
-                font-size: 22px;
-                font-weight: 800;
-                vertical-alignment: center;
-            }
-            Text {
-                text: "Cinema";
-                color: Theme.text;
-                font-size: 22px;
-                font-weight: 800;
-                vertical-alignment: center;
-            }
-        }
-        Rectangle { width: 6px; }
-        NavLink {
-            text: "Domov";
-            active: root.tab == "home";
-            clicked => { root.select("home"); }
-        }
-        NavLink {
-            text: "Filmy";
-            active: root.tab == "movie";
-            clicked => { root.select("movie"); }
-        }
-        NavLink {
-            text: "Seriály";
-            active: root.tab == "series";
-            clicked => { root.select("series"); }
-        }
-        Rectangle { horizontal-stretch: 1; }
-        VerticalLayout {
-            alignment: center;
-            LineEdit {
-                width: 270px;
-                placeholder-text: "Hľadať filmy a seriály";
-                text <=> root.search-text;
-                accepted(text) => { root.search(text); }
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            IconButton {
-                icon: Icons.settings;
-                stroke-icon: true;
-                clicked => { root.settings(); }
-            }
-        }
-    }
-}
+// ------------------------------------------------------------------ Browse
 
 component PosterCard inherits Rectangle {
     in property <Card> data;
     in property <length> card-width;
+    in property <bool> focused;
     callback clicked;
     width: card-width;
     height: card-width * 1.5;
-    border-radius: 8px;
-    background: Theme.surface;
-    clip: true;
-    if !root.data.loaded : Text {
-        width: parent.width - 24px;
-        text: root.data.title;
-        color: Theme.muted;
-        font-size: 13px;
-        wrap: word-wrap;
-        horizontal-alignment: center;
-    }
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: root.data.image;
-        image-fit: cover;
-        opacity: root.data.loaded ? 1 : 0;
-        animate opacity { duration: 180ms; }
-    }
-    if ta.has-hover : Rectangle {
-        y: parent.height - self.height;
-        height: min(parent.height, 84px);
-        background: @linear-gradient(0deg, #000000e0 0%, #00000000 100%);
-        Text {
-            x: 10px;
-            y: parent.height - self.height - 10px;
-            width: parent.width - 20px;
+    accessible-role: list-item;
+    accessible-label: root.data.title;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Shape.medium;
+        background: Theme.surface-container-high;
+        clip: true;
+        if !root.data.loaded : Text {
+            width: parent.width - 24px;
             text: root.data.title;
-            color: Theme.text;
-            font-size: 13px;
-            font-weight: 700;
+            color: Theme.on-surface-variant;
+            font-size: Type.body-medium;
             wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.data.image;
+            image-fit: cover;
+            opacity: root.data.loaded ? 1 : 0;
+            animate opacity { duration: Motion.short4; }
+        }
+        // Title on hover or keyboard focus, on a scrim so it reads over any poster.
+        if ta.has-hover || root.focused : Rectangle {
+            y: parent.height - self.height;
+            height: min(parent.height, 96px);
+            background: @linear-gradient(0deg, Theme.scrim.with-alpha(0.85) 0%, Theme.scrim.with-alpha(0) 100%);
+            Text {
+                x: 12px;
+                y: parent.height - self.height - 12px;
+                width: parent.width - 24px;
+                text: root.data.title;
+                color: Media.on-surface;
+                font-size: Type.title-small;
+                font-weight: Type.medium;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            background: Theme.on-surface.with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
         }
     }
-    Rectangle {
-        border-radius: 8px;
-        border-width: ta.has-hover ? 2px : 0px;
-        border-color: Theme.accent;
-    }
+    if root.focused : FocusRing { radius: Shape.medium; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-component ArrowButton inherits Rectangle {
-    in property <bool> left;
-    callback clicked;
-    background: root.left
-        ? @linear-gradient(90deg, #0c0d12e0 0%, #0c0d1200 100%)
-        : @linear-gradient(270deg, #0c0d12e0 0%, #0c0d1200 100%);
-    Path {
-        width: 26px;
-        height: 26px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: root.left ? Icons.left : Icons.right;
-        fill: transparent;
-        stroke: Theme.text;
-        stroke-width: ta.has-hover ? 3.2px : 2.2px;
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-// One horizontal catalog row, scrolled with the arrows so the mouse wheel
-// always scrolls the page.
+// One horizontal catalog row. It is a single Tab stop: Left/Right (Home/End)
+// move between titles, Enter opens one. The arrow buttons page with the mouse,
+// so the mouse wheel always scrolls the page.
 component ShelfStrip inherits Rectangle {
     in property <Shelf> shelf;
     in property <length> pad;
     in property <length> gap;
     in property <int> cols;
     in property <length> card-w;
+    callback reveal();
     property <length> card-h: card-w * 1.5;
     property <length> step: card-w + gap;
     property <int> n: shelf.cards.length;
     property <length> content-w: pad * 2 + n * step - gap;
     property <length> max-scroll: max(0px, content-w - self.width);
     property <int> first-vis: max(0, floor((-fl.content-x - pad) / step));
+    property <int> cursor;
 
     init => { Home.range(root.shelf.id, root.first-vis, root.first-vis + root.cols + 1); }
     changed n => { Home.range(root.shelf.id, root.first-vis, root.first-vis + root.cols + 1); }
     changed first-vis => { Home.range(root.shelf.id, root.first-vis, root.first-vis + root.cols + 1); }
 
-    Text {
+    function show-card(i: int) {
+        if root.pad + i * root.step + fl.content-x < root.pad {
+            fl.content-x = -(i * root.step);
+        } else if root.pad + i * root.step + root.card-w + fl.content-x > root.width - root.pad {
+            fl.content-x = max(-root.max-scroll, -(i * root.step + root.card-w + 2 * root.pad - root.width));
+        }
+    }
+    function move-to(i: int) {
+        root.cursor = clamp(i, 0, max(0, root.n - 1));
+        root.show-card(root.cursor);
+    }
+
+    HorizontalLayout {
         x: root.pad;
         y: 0;
-        height: 30px;
-        text: root.shelf.title;
-        color: Theme.text;
-        font-size: 20px;
-        font-weight: 700;
-        vertical-alignment: center;
+        width: root.width - 2 * root.pad + 8px;
+        height: 48px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.shelf.title;
+            color: Theme.on-surface;
+            font-size: Type.title-large;
+            font-weight: Type.medium;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.max-scroll > 0 : IconButton {
+            icon: Icons.left;
+            label: "Predchádzajúce";
+            tab-stop: false;
+            enabled: fl.content-x < -1px;
+            clicked => { fl.content-x = min(0px, fl.content-x + root.cols * root.step); }
+        }
+        if root.max-scroll > 0 : IconButton {
+            icon: Icons.right;
+            label: "Ďalšie";
+            tab-stop: false;
+            enabled: -fl.content-x < root.max-scroll - 1px;
+            clicked => { fl.content-x = max(-root.max-scroll, fl.content-x - root.cols * root.step); }
+        }
     }
     fl := Flickable {
-        y: 34px;
-        height: root.card-h + 24px;
+        y: 52px;
+        height: root.card-h + 16px;
         interactive: false;
         content-width: max(root.width, root.content-w);
-        animate content-x { duration: 450ms; easing: ease-in-out; }
+        animate content-x { duration: Motion.medium4; easing: Easing.standard; }
         for card[i] in root.shelf.cards : PosterCard {
             x: root.pad + i * root.step;
-            y: 10px;
+            y: 8px;
             data: card;
             card-width: root.card-w;
+            focused: fs.has-focus && i == root.cursor;
             clicked => { Home.open(card.shelf, card.idx); }
         }
         if root.shelf.loading && root.n == 0 : Rectangle {
             for i in root.cols : Rectangle {
                 x: root.pad + i * root.step;
-                y: 10px;
+                y: 8px;
                 width: root.card-w;
                 height: root.card-h;
-                border-radius: 8px;
-                background: Theme.surface;
+                border-radius: Shape.medium;
+                background: Theme.surface-container;
             }
         }
     }
-    if fl.content-x < -1px : ArrowButton {
+    fs := FocusScope {
         x: 0;
-        y: fl.y + 10px;
-        width: root.pad;
-        height: root.card-h;
-        left: true;
-        clicked => { fl.content-x = min(0px, fl.content-x + root.cols * root.step); }
-    }
-    if -fl.content-x < root.max-scroll - 1px : ArrowButton {
-        x: root.width - root.pad;
-        y: fl.y + 10px;
-        width: root.pad;
-        height: root.card-h;
-        left: false;
-        clicked => { fl.content-x = max(-root.max-scroll, fl.content-x - root.cols * root.step); }
+        width: 0;
+        focus-on-click: false;
+        enabled: root.n > 0;
+        accessible-role: list;
+        accessible-label: root.shelf.title;
+        accessible-item-count: root.n;
+        focus-gained => {
+            root.cursor = clamp(max(root.cursor, root.first-vis), 0, max(0, root.n - 1));
+            root.show-card(root.cursor);
+            root.reveal();
+        }
+        key-pressed(event) => {
+            if event.text == Key.RightArrow {
+                root.move-to(root.cursor + 1);
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                root.move-to(root.cursor - 1);
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.move-to(0);
+                return accept;
+            }
+            if event.text == Key.End {
+                root.move-to(root.n - 1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == Key.Space) && root.cursor < root.n {
+                Home.open(root.shelf.cards[root.cursor].shelf, root.shelf.cards[root.cursor].idx);
+                return accept;
+            }
+            reject
+        }
     }
 }
 
@@ -447,53 +287,53 @@ component HeroBanner inherits Rectangle {
         source: Home.hero-backdrop;
         image-fit: cover;
         opacity: Home.hero-loaded ? 1 : 0;
-        animate opacity { duration: 500ms; }
+        animate opacity { duration: Motion.long2; }
+    }
+    // Scrims in the surface color keep the text readable in both themes.
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.surface 0%, Theme.surface.with-alpha(0.75) 34%, Theme.surface.with-alpha(0) 66%);
     }
     Rectangle {
-        background: @linear-gradient(90deg, #0c0d12f2 0%, #0c0d12b8 32%, #0c0d1200 64%);
-    }
-    Rectangle {
-        background: @linear-gradient(0deg, #0c0d12 0%, #0c0d1200 40%);
+        background: @linear-gradient(0deg, Theme.surface 0%, Theme.surface.with-alpha(0) 42%);
     }
     VerticalLayout {
         x: root.pad;
-        y: max(90px, root.height * 0.26);
-        width: min(620px, root.width * 0.46);
-        height: root.height - self.y - 60px;
-        spacing: 14px;
+        y: max(56px, root.height * 0.24);
+        width: min(640px, root.width * 0.48);
+        height: root.height - self.y - 56px;
+        spacing: 12px;
         alignment: start;
         Text {
             text: Home.hero-title;
-            font-size: 50px;
-            font-weight: 800;
-            color: Theme.text;
+            // Flexible type: the largest role only when there is room for it.
+            font-size: root.width >= 1240px ? Type.display-large : Type.display-medium;
+            font-weight: Type.emphasized;
+            color: Theme.on-surface;
             wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
         }
         Text {
             text: Home.hero-meta;
-            font-size: 15px;
-            color: #d5d8e3;
+            font-size: Type.body-large;
+            color: Theme.on-surface-variant;
         }
         Text {
             text: Home.hero-desc;
-            font-size: 16px;
-            color: #e2e4ec;
+            font-size: Type.body-large;
+            color: Theme.on-surface;
             wrap: word-wrap;
-            max-height: 100px;
+            max-height: 72px;
             overflow: elide;
         }
-        Rectangle { height: 4px; }
+        Rectangle { height: 8px; }
         if Home.hero-title != "" : HorizontalLayout {
-            spacing: 12px;
             alignment: start;
-            Btn {
+            // The screen's expressive moment: the medium (56px) filled button,
+            // whose corners morph squarer on press.
+            Button {
                 text: "Pozrieť";
                 icon: Icons.play;
-                primary: true;
-                clicked => { Home.hero-open(); }
-            }
-            Btn {
-                text: "Viac informácií";
+                large: true;
                 clicked => { Home.hero-open(); }
             }
         }
@@ -508,27 +348,48 @@ component ShelfRow inherits Rectangle {
     in property <length> gap;
     in property <int> cols;
     in property <length> card-w;
-    property <length> hero-h: clamp(view-w * 0.52, 420px, max(420px, view-h * 0.82));
-    height: shelf.kind == 1 ? hero-h : shelf.kind == 2 ? 150px : card-w * 1.5 + 80px;
+    in property <length> top-inset;
+    in property <string> tab;
+    callback reveal();
+    property <length> hero-h: clamp(view-w * 0.5, 420px, max(420px, view-h * 0.8));
+    height: shelf.kind == 1 ? hero-h
+        : shelf.kind == 2 ? header.preferred-height
+        : card-w * 1.5 + 92px;
 
     if root.shelf.kind == 1 : HeroBanner {
         pad: root.pad;
     }
-    if root.shelf.kind == 2 : VerticalLayout {
+    header := VerticalLayout {
+        visible: root.shelf.kind == 2;
         padding-left: root.pad;
-        padding-top: 84px;
-        spacing: 6px;
+        padding-right: root.pad;
+        padding-top: root.top-inset + 32px;
+        padding-bottom: 16px;
+        spacing: 8px;
         alignment: start;
-        Text {
+        if Home.header != "" : Text {
             text: Home.header;
-            color: Theme.text;
-            font-size: 32px;
-            font-weight: 800;
+            color: Theme.on-surface;
+            font-size: Type.headline-large;
+            font-weight: Type.regular;
+            wrap: word-wrap;
         }
-        Text {
+        if Home.status != "" : Text {
             text: Home.status;
-            color: Theme.muted;
-            font-size: 14px;
+            color: Theme.on-surface-variant;
+            font-size: Type.body-large;
+            wrap: word-wrap;
+        }
+        // Empty state: no catalogs installed.
+        if root.tab != "search" : HorizontalLayout {
+            alignment: start;
+            padding-top: 8px;
+            Button {
+                text: "Otvoriť nastavenia";
+                variant: 1;
+                enabled: root.shelf.kind == 2;
+                clicked => { Home.open-settings(); }
+            }
         }
     }
     if root.shelf.kind == 0 : ShelfStrip {
@@ -537,185 +398,386 @@ component ShelfRow inherits Rectangle {
         gap: root.gap;
         cols: root.cols;
         card-w: root.card-w;
+        reveal => { root.reveal(); }
     }
 }
 
+// ----------------------------------------------------------------- Details
+
+// Season tabs: one Tab stop; Left/Right switch seasons (selection follows focus).
+component SeasonTabs inherits Rectangle {
+    in property <[SeasonItem]> seasons;
+    in property <int> season;
+    in property <int> season-index;
+    callback select(int);
+    height: 48px;
+    accessible-role: tab-list;
+    accessible-label: "Série";
+    Divider {
+        y: parent.height - 1px;
+        width: parent.width;
+    }
+    tabs-fl := Flickable {
+        interactive: false;
+        content-width: row.preferred-width;
+        row := HorizontalLayout {
+            for s[i] in root.seasons : Rectangle {
+                property <bool> on: s.number == root.season;
+                width: tab-label.preferred-width + 32px;
+                accessible-role: tab;
+                accessible-label: s.label;
+                accessible-item-selectable: true;
+                accessible-item-selected: self.on;
+                accessible-action-default => { root.select(s.number); }
+                Rectangle {
+                    background: Theme.on-surface.with-alpha(tab-ta.pressed ? State.pressed : tab-ta.has-hover ? State.hover : 0);
+                }
+                tab-label := Text {
+                    text: s.label;
+                    color: parent.on ? Theme.primary : Theme.on-surface-variant;
+                    font-size: Type.title-small;
+                    font-weight: parent.on ? Type.emphasized : Type.medium;
+                }
+                if s.number == root.season : Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - 3px;
+                    width: max(24px, tab-label.preferred-width);
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Theme.primary;
+                }
+                if s.number == root.season && fs.has-focus : Rectangle {
+                    x: 2px;
+                    y: 4px;
+                    width: parent.width - 4px;
+                    height: parent.height - 10px;
+                    border-radius: Shape.small;
+                    border-width: 3px;
+                    border-color: Theme.secondary;
+                }
+                tab-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select(s.number); }
+                }
+            }
+        }
+    }
+    fs := FocusScope {
+        x: 0;
+        width: 0;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow && root.season-index + 1 < root.seasons.length {
+                root.select(root.seasons[root.season-index + 1].number);
+                return accept;
+            }
+            if event.text == Key.LeftArrow && root.season-index > 0 {
+                root.select(root.seasons[root.season-index - 1].number);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// Three-line list item. Selected: container color plus a play icon in place
+// of the episode number, so selection does not rely on color alone.
 component EpisodeRow inherits Rectangle {
     in property <EpisodeItem> data;
     callback clicked;
-    height: 78px;
+    callback focused();
+    height: 80px;
+    accessible-role: list-item;
+    accessible-label: "Epizóda " + root.data.number + ": " + root.data.title;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.data.selected;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+
     Rectangle {
         y: 2px;
         height: parent.height - 4px;
-        border-radius: 10px;
-        background: root.data.selected ? #8b6cff38 : (ta.has-hover ? #ffffff14 : transparent);
+        border-radius: Shape.medium;
+        background: root.data.selected ? Theme.secondary-container : transparent;
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: Theme.on-surface.with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
+        }
         HorizontalLayout {
-            padding: 10px;
-            spacing: 14px;
-            Text {
-                width: 36px;
-                text: root.data.number;
-                color: root.data.selected ? Theme.accent-hi : Theme.muted;
-                font-size: 22px;
-                font-weight: 700;
-                vertical-alignment: center;
-                horizontal-alignment: center;
+            padding-left: 12px;
+            padding-right: 16px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: root.data.selected ? Theme.primary : Theme.surface-container-highest;
+                    if root.data.selected : Icon {
+                        icon: Icons.play;
+                        filled: true;
+                        size: 20px;
+                        color: Theme.on-primary;
+                    }
+                    if !root.data.selected : Text {
+                        text: root.data.number;
+                        color: Theme.on-surface-variant;
+                        font-size: Type.title-medium;
+                        font-weight: Type.medium;
+                    }
+                }
             }
             VerticalLayout {
-                spacing: 4px;
+                spacing: 2px;
                 alignment: center;
                 HorizontalLayout {
-                    spacing: 10px;
+                    spacing: 12px;
                     Text {
                         horizontal-stretch: 1;
                         text: root.data.title;
-                        color: Theme.text;
-                        font-size: 15px;
-                        font-weight: 600;
+                        color: root.data.selected ? Theme.on-secondary-container : Theme.on-surface;
+                        font-size: Type.body-large;
+                        font-weight: root.data.selected ? Type.emphasized : Type.regular;
                         overflow: elide;
                     }
                     Text {
                         text: root.data.released;
-                        color: Theme.muted;
-                        font-size: 12px;
+                        color: root.data.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+                        font-size: Type.label-small;
+                        font-weight: Type.medium;
+                        vertical-alignment: center;
                     }
                 }
                 Text {
                     text: root.data.desc;
-                    color: Theme.muted;
-                    font-size: 13px;
+                    color: root.data.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+                    font-size: Type.body-medium;
                     wrap: word-wrap;
-                    max-height: 34px;
+                    // Two lines at most: a wrapped text's minimum height would
+                    // otherwise outgrow the row and overlap the title.
+                    height: 38px;
+                    vertical-alignment: top;
                     overflow: elide;
                 }
             }
         }
+        if fs.has-focus : Rectangle {
+            border-radius: Shape.medium;
+            border-width: 3px;
+            border-color: Theme.secondary;
+        }
     }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    fs := FocusScope {
+        x: 0;
+        width: 0;
+        focus-on-click: false;
+        focus-gained => { root.focused(); }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
 }
 
+// Stream list item: overline (source), headline, supporting text, play icon.
 component StreamRow inherits Rectangle {
     in property <StreamItem> data;
+    in property <bool> first;
     callback clicked;
-    height: body.preferred-height + 8px;
-    Rectangle {
-        y: 4px;
-        height: parent.height - 8px;
-        border-radius: 10px;
-        background: ta.has-hover ? Theme.surface-hi : #ffffff0c;
-        animate background { duration: 100ms; }
+    callback focused();
+    height: body.preferred-height;
+    accessible-role: list-item;
+    accessible-label: root.data.source + ": " + root.data.title;
+    accessible-description: root.data.detail;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+
+    if !root.first : Divider {
+        x: 16px;
+        y: 0;
+        width: parent.width - 32px;
     }
-    body := VerticalLayout {
-        y: 4px;
-        height: parent.height - 8px;
-        padding: 12px;
-        spacing: 5px;
-        HorizontalLayout {
-            alignment: start;
-            Rectangle {
-                width: badge.preferred-width + 16px;
-                height: 20px;
-                border-radius: 10px;
-                background: #8b6cff40;
-                badge := Text {
-                    text: root.data.source;
-                    color: Theme.accent-hi;
-                    font-size: 11px;
-                    font-weight: 700;
-                }
+    Rectangle {
+        border-radius: Shape.medium;
+        background: Theme.on-surface.with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
+    }
+    body := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.data.source;
+                color: Theme.primary;
+                font-size: Type.label-small;
+                font-weight: Type.medium;
+                overflow: elide;
+            }
+            Text {
+                text: root.data.title;
+                color: Theme.on-surface;
+                font-size: Type.body-large;
+                wrap: word-wrap;
+            }
+            if root.data.detail != "" : Text {
+                text: root.data.detail;
+                color: Theme.on-surface-variant;
+                font-size: Type.body-medium;
+                wrap: word-wrap;
             }
         }
-        Text {
-            text: root.data.title;
-            color: Theme.text;
-            font-size: 14px;
-            font-weight: 600;
-            wrap: word-wrap;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                icon: Icons.play;
+                filled: true;
+                size: 20px;
+                color: Theme.on-surface-variant;
+            }
         }
-        if root.data.detail != "" : Text {
-            text: root.data.detail;
-            color: Theme.muted;
-            font-size: 12px;
-            wrap: word-wrap;
-        }
+    }
+    if fs.has-focus : Rectangle {
+        border-radius: Shape.medium;
+        border-width: 3px;
+        border-color: Theme.secondary;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    fs := FocusScope {
+        x: 0;
+        width: 0;
+        focus-on-click: false;
+        focus-gained => { root.focused(); }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
 }
 
-component SectionTitle inherits VerticalLayout {
+// ---------------------------------------------------------------- Settings
+
+component SectionHeader inherits VerticalLayout {
     in property <string> title;
     in property <string> hint;
     spacing: 4px;
-    padding-top: 18px;
+    padding-top: 32px;
+    padding-bottom: 8px;
     Text {
         text: root.title;
-        color: Theme.text;
-        font-size: 20px;
-        font-weight: 700;
+        color: Theme.on-surface;
+        font-size: Type.title-large;
+        font-weight: Type.medium;
+        accessible-role: AccessibleRole.text;
     }
-    Text {
+    if root.hint != "" : Text {
         text: root.hint;
-        color: Theme.muted;
-        font-size: 13px;
+        color: Theme.on-surface-variant;
+        font-size: Type.body-medium;
         wrap: word-wrap;
     }
 }
 
-component Panel inherits Rectangle {
-    border-radius: 12px;
-    background: Theme.surface;
+// Two/three-line list item text block.
+component ItemText inherits VerticalLayout {
+    in property <string> headline;
+    in property <string> supporting;
+    in property <string> meta;
+    horizontal-stretch: 1;
+    spacing: 2px;
+    alignment: center;
+    Text {
+        text: root.headline;
+        color: Theme.on-surface;
+        font-size: Type.body-large;
+        wrap: word-wrap;
+    }
+    if root.supporting != "" : Text {
+        text: root.supporting;
+        color: Theme.on-surface-variant;
+        font-size: Type.body-medium;
+        wrap: word-wrap;
+    }
+    if root.meta != "" : Text {
+        text: root.meta;
+        color: Theme.on-surface-variant;
+        font-size: Type.body-small;
+        overflow: elide;
+    }
 }
+
+// ------------------------------------------------------------------ Player
 
 component SeekBar inherits Rectangle {
     in property <float> position;
     in property <float> duration;
     out property <bool> hovered: ta.has-hover || ta.pressed;
     callback seek(float);
-    height: 26px;
+    height: 32px;
+    accessible-role: slider;
+    accessible-label: "Pozícia";
+    accessible-value: Fmt.time(root.position);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.duration;
     property <float> hover-frac: clamp(ta.mouse-x / self.width, 0, 1);
     property <float> frac: ta.pressed ? hover-frac : (duration > 0 ? clamp(position / duration, 0, 1) : 0);
 
+    // Inactive track, active track, handle.
     Rectangle {
+        x: root.width * root.frac + 6px;
         y: (parent.height - self.height) / 2;
-        width: parent.width;
+        width: max(0px, root.width - self.x);
         height: root.hovered ? 6px : 4px;
-        border-radius: 3px;
-        background: #ffffff38;
-        animate height { duration: 100ms; }
-        Rectangle {
-            x: 0;
-            width: parent.width * root.frac;
-            height: parent.height;
-            border-radius: 3px;
-            background: Theme.accent;
-        }
+        border-radius: self.height / 2;
+        background: Media.track;
     }
-    if root.hovered : Rectangle {
-        x: root.width * root.frac - 7px;
-        y: (root.height - 14px) / 2;
-        width: 14px;
-        height: 14px;
-        border-radius: 7px;
-        background: #ffffff;
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: max(0px, root.width * root.frac - 6px);
+        height: root.hovered ? 6px : 4px;
+        border-radius: self.height / 2;
+        background: Media.primary;
     }
+    Rectangle {
+        x: root.width * root.frac - 2px;
+        y: (root.height - self.height) / 2;
+        width: 4px;
+        height: root.hovered ? 24px : 16px;
+        border-radius: 2px;
+        background: Media.primary;
+        animate height { duration: Motion.short2; }
+    }
+    // Value indicator (plain tooltip).
     if ta.has-hover && root.duration > 0 : Rectangle {
-        property <length> w: tip.preferred-width + 14px;
+        property <length> w: tip.preferred-width + 16px;
         x: clamp(ta.mouse-x - self.w / 2, 0, root.width - self.w);
-        y: -30px;
+        y: -28px;
         width: self.w;
         height: 24px;
-        border-radius: 5px;
-        background: #000000c0;
+        border-radius: Shape.extra-small;
+        background: Media.inverse-surface;
         tip := Text {
             text: Fmt.time(root.hover-frac * root.duration);
-            color: Theme.text;
-            font-size: 12px;
+            color: Media.inverse-on-surface;
+            font-size: Type.body-small;
         }
     }
     ta := TouchArea {
@@ -732,21 +794,36 @@ component VolumeBar inherits Rectangle {
     in property <float> volume;
     out property <bool> hovered: ta.has-hover || ta.pressed;
     callback set-volume(float);
-    width: 110px;
-    height: 26px;
+    width: 112px;
+    height: 32px;
+    accessible-role: slider;
+    accessible-label: "Hlasitosť";
+    accessible-value: round(root.volume) + " %";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    property <float> frac: clamp(root.volume / 100, 0, 1);
     Rectangle {
         y: (parent.height - 4px) / 2;
         width: parent.width;
         height: 4px;
         border-radius: 2px;
-        background: #ffffff38;
-        Rectangle {
-            x: 0;
-            width: parent.width * clamp(root.volume / 100, 0, 1);
-            height: parent.height;
-            border-radius: 2px;
-            background: Theme.text;
-        }
+        background: Media.track;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - 4px) / 2;
+        width: parent.width * root.frac;
+        height: 4px;
+        border-radius: 2px;
+        background: Media.on-surface;
+    }
+    Rectangle {
+        x: root.width * root.frac - 2px;
+        y: (root.height - self.height) / 2;
+        width: 4px;
+        height: root.hovered ? 20px : 14px;
+        border-radius: 2px;
+        background: Media.on-surface;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -761,27 +838,44 @@ component VolumeBar inherits Rectangle {
     }
 }
 
+// ------------------------------------------------------------------ Window
+
 export component AppWindow inherits Window {
     title: "AbsoluteCinema";
     preferred-width: 1400px;
     preferred-height: 880px;
     min-width: 900px;
     min-height: 580px;
-    background: root.page == 2 ? #000000 : Theme.bg;
+    background: root.page == 2 ? Media.scrim : Theme.surface;
     forward-focus: keys;
 
     // 0 = browse, 1 = details, 2 = player, 3 = settings
     in-out property <int> page: 0;
-    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    // Theme: 0 = dark, 1 = light, 2 = follow the system.
+    in-out property <int> theme-mode: 0;
+    property <bool> system-dark: true;
+    init => {
+        root.system-dark = Palette.color-scheme == ColorScheme.dark;
+        root.apply-theme();
+    }
+    changed theme-mode => { root.apply-theme(); }
+    function apply-theme() {
+        Theme.dark = root.theme-mode == 0 || (root.theme-mode == 2 && root.system-dark);
+        Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    property <length> rail-w: root.page == 2 ? 0px : 80px;
 
     // Browse
     in property <[Shelf]> shelves;
     in-out property <string> tab: "home";
     in-out property <string> search-text;
-    property <length> pad: 48px;
+    property <length> pad: 40px;
     property <length> gap: 12px;
     property <length> min-card: 160px;
     property <length> avail: lv.visible-width - 2 * pad;
+    property <length> top-inset: root.tab == "search" ? 104px : 0px;
     out property <int> shelf-cols: max(3, floor((avail + gap) / (min-card + gap)));
     out property <length> card-w: max(80px, (avail - (shelf-cols - 1) * gap) / shelf-cols);
 
@@ -795,20 +889,32 @@ export component AppWindow inherits Window {
     in property <bool> detail-is-series;
     in property <[SeasonItem]> seasons;
     in property <int> season;
+    in property <int> season-index;
     in property <[EpisodeItem]> episodes;
     in property <[StreamItem]> streams;
     in property <string> streams-status;
     in property <bool> streams-busy;
+    // The search finished (or could not run) without a playable stream.
+    in property <bool> streams-none;
+    in-out property <string> url-input;
 
     // Settings
     in property <[AddonItem]> addons;
     in property <[RepoItem]> repos;
-    in property <string> settings-status;
-    in property <bool> settings-error;
-    in property <bool> settings-busy;
+    in property <bool> addon-busy;
+    in property <bool> repo-busy;
+    in property <string> addon-error;
+    in property <string> repo-error;
     in-out property <string> addon-input;
     in-out property <string> repo-input;
     in-out property <string> tmdb-key;
+
+    // Snackbar: Rust sets the text and action, then bumps the serial.
+    in property <string> snack-text;
+    in property <string> snack-action;
+    in property <int> snack-serial;
+    property <bool> snack-open;
+    property <int> snack-left;
 
     // Player
     in property <string> player-title;
@@ -844,6 +950,9 @@ export component AppWindow inherits Window {
     callback remove-repo(int);
     callback toggle-scraper(int, int, bool);
     callback save-tmdb-key(string);
+    callback set-theme-mode(int);
+    callback snack-action-clicked();
+    callback snack-closed();
     callback toggle-pause();
     callback seek-to(float);
     callback seek-relative(float);
@@ -862,10 +971,39 @@ export component AppWindow inherits Window {
         lv.content-y = 0;
     }
 
-    changed page => {
-        if self.page == 2 {
+    // Scrolls the browse list so a row is fully visible (keyboard focus).
+    function reveal-row(y: length, h: length) {
+        if y + lv.content-y < root.top-inset {
+            lv.content-y = -(y - root.top-inset);
+        } else if y + h + lv.content-y > lv.visible-height {
+            lv.content-y = -(y + h - lv.visible-height);
+        }
+    }
+
+    function close-snack() {
+        if root.snack-open {
+            root.snack-open = false;
+            root.snack-closed();
+        }
+    }
+
+    function reset-focus() {
+        if root.page == 0 && root.tab == "search" {
+            search-bar.focus-field();
+        } else {
             keys.focus();
         }
+    }
+    changed page => {
+        root.reset-focus();
+        if root.page == 2 {
+            root.close-snack();
+        }
+    }
+    changed tab => { root.reset-focus(); }
+    changed snack-serial => {
+        root.snack-open = root.snack-text != "";
+        root.snack-left = root.snack-action != "" ? 8000 : 4000;
     }
 
     keys := FocusScope {
@@ -907,13 +1045,69 @@ export component AppWindow inherits Window {
             } else if (root.page == 1 || root.page == 3) && event.text == Key.Escape {
                 root.go-back();
                 return accept;
+            } else if root.page == 0 && event.text == Key.PageDown {
+                root.scroll-by(lv.visible-height * 0.8);
+                return accept;
+            } else if root.page == 0 && event.text == Key.PageUp {
+                root.scroll-by(-lv.visible-height * 0.8);
+                return accept;
             }
             reject
         }
 
+        // ------------------------------------------------------- Navigation rail
+        if root.page != 2 : Rectangle {
+            x: 0;
+            width: root.rail-w;
+            background: Theme.surface-container-low;
+            accessible-role: navigation;
+            accessible-label: "Hlavná navigácia";
+            VerticalLayout {
+                padding-top: 24px;
+                padding-bottom: 24px;
+                spacing: 12px;
+                RailItem {
+                    icon: Icons.home;
+                    text: "Domov";
+                    selected: root.page != 3 && root.tab == "home";
+                    clicked => { root.select-tab("home"); }
+                }
+                RailItem {
+                    icon: Icons.movie;
+                    text: "Filmy";
+                    selected: root.page != 3 && root.tab == "movie";
+                    clicked => { root.select-tab("movie"); }
+                }
+                RailItem {
+                    icon: Icons.tv;
+                    text: "Seriály";
+                    selected: root.page != 3 && root.tab == "series";
+                    clicked => { root.select-tab("series"); }
+                }
+                RailItem {
+                    icon: Icons.search;
+                    text: "Hľadať";
+                    selected: root.page != 3 && root.tab == "search";
+                    clicked => { root.select-tab("search"); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                RailItem {
+                    icon: Icons.settings;
+                    text: "Nastavenia";
+                    selected: root.page == 3;
+                    clicked => { root.open-settings(); }
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- Browse
         Rectangle {
+            x: root.rail-w;
+            width: parent.width - root.rail-w;
             visible: root.page == 0;
+            opacity: root.page == 0 ? 1 : 0;
+            animate opacity { duration: root.page == 0 ? Motion.short4 : 0ms; }
+            accessible-role: main;
             lv := ListView {
                 for shelf in root.shelves : ShelfRow {
                     shelf: shelf;
@@ -923,23 +1117,44 @@ export component AppWindow inherits Window {
                     gap: root.gap;
                     cols: root.shelf-cols;
                     card-w: root.card-w;
+                    top-inset: root.top-inset;
+                    tab: root.tab;
+                    reveal => { root.reveal-row(self.y, self.height); }
                 }
             }
-            NavBar {
+            // Search destination: pinned search bar; the app bar gets a
+            // container color once content scrolls under it.
+            if root.tab == "search" : Rectangle {
                 y: 0;
-                tab: root.tab;
-                solid: lv.content-y < -40px;
-                search-text <=> root.search-text;
-                select(t) => { root.select-tab(t); }
+                height: root.top-inset;
+                background: lv.content-y < -4px ? Theme.surface-container : Theme.surface;
+                animate background { duration: Motion.short4; }
+            }
+            search-bar := SearchBar {
+                x: root.pad;
+                y: 24px;
+                width: min(720px, parent.width - 2 * root.pad);
+                visible: root.tab == "search";
+                hint: "Hľadať filmy a seriály";
+                text <=> root.search-text;
                 search(t) => { root.search(t); }
-                settings => { root.open-settings(); }
             }
         }
 
         // --------------------------------------------------------------- Details
-        Rectangle {
+        details := Rectangle {
+            x: root.rail-w;
+            width: parent.width - root.rail-w;
             visible: root.page == 1;
-            background: Theme.bg;
+            opacity: root.page == 1 ? 1 : 0;
+            animate opacity { duration: root.page == 1 ? Motion.effects-default : 0ms; easing: Easing.effects-default; }
+            background: Theme.surface;
+            accessible-role: main;
+            property <length> pane-w: self.width >= 1180px ? 440px : 380px;
+            // Key transition: the content rises into place with the default
+            // expressive spatial spring when a title opens.
+            property <length> rise: root.page == 1 ? 0px : 40px;
+            animate rise { duration: root.page == 1 ? Motion.spatial-default : 0ms; easing: Easing.spatial-default; }
             Image {
                 width: parent.width;
                 height: parent.height;
@@ -947,359 +1162,454 @@ export component AppWindow inherits Window {
                 image-fit: cover;
             }
             Rectangle {
-                background: @linear-gradient(90deg, #0c0d12 0%, #0c0d12eb 42%, #0c0d1299 75%, #0c0d1270 100%);
+                background: @linear-gradient(90deg, Theme.surface 0%, Theme.surface.with-alpha(0.92) 45%, Theme.surface.with-alpha(0.6) 75%, Theme.surface.with-alpha(0.45) 100%);
             }
             Rectangle {
-                background: @linear-gradient(0deg, #0c0d12 0%, #0c0d1200 55%);
+                background: @linear-gradient(0deg, Theme.surface 0%, Theme.surface.with-alpha(0) 55%);
             }
             HorizontalLayout {
-                padding-left: 56px;
-                padding-right: 28px;
-                padding-top: 76px;
-                padding-bottom: 26px;
-                spacing: 36px;
+                y: details.rise;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 40px;
+                padding-right: 24px;
+                padding-top: 72px;
+                padding-bottom: 24px;
+                spacing: 32px;
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    spacing: 14px;
+                    min-width: 280px;
+                    // Explicit: a child's derived maximum must not cap the column.
+                    max-width: 100000px;
+                    spacing: 16px;
                     HorizontalLayout {
                         spacing: 24px;
-                        alignment: start;
                         VerticalLayout {
+                            horizontal-stretch: 0;
                             alignment: start;
                             Rectangle {
                                 width: 160px;
                                 height: 240px;
-                                border-radius: 10px;
-                                background: Theme.surface;
+                                border-radius: Shape.medium;
+                                background: Theme.surface-container-high;
                                 clip: true;
                                 Image {
                                     width: parent.width;
                                     height: parent.height;
                                     source: root.detail-poster;
                                     image-fit: cover;
+                                    accessible-role: none;
                                 }
                             }
                         }
                         VerticalLayout {
-                            spacing: 10px;
+                            horizontal-stretch: 1;
+                            max-width: 100000px;
+                            spacing: 8px;
                             alignment: start;
                             Text {
                                 text: root.detail-title;
-                                font-size: 38px;
-                                font-weight: 800;
-                                color: Theme.text;
+                                font-size: Type.display-small;
+                                font-weight: Type.emphasized;
+                                color: Theme.on-surface;
                                 wrap: word-wrap;
                             }
                             Text {
                                 text: root.detail-meta;
-                                font-size: 14px;
-                                color: #c3c7d4;
+                                font-size: Type.body-medium;
+                                color: Theme.on-surface-variant;
                                 wrap: word-wrap;
                             }
+                            Rectangle { height: 4px; }
                             Text {
                                 text: root.detail-desc;
-                                font-size: 15px;
-                                color: #dcdfe8;
+                                font-size: Type.body-large;
+                                color: Theme.on-surface;
                                 wrap: word-wrap;
-                                max-height: 130px;
+                                max-height: 120px;
                                 overflow: elide;
                             }
                         }
                     }
                     if root.detail-status != "" : Text {
                         text: root.detail-status;
-                        color: Theme.muted;
-                        font-size: 14px;
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-medium;
                         wrap: word-wrap;
                     }
-                    if root.detail-is-series : Flickable {
-                        height: 40px;
-                        content-width: pills.preferred-width;
-                        pills := HorizontalLayout {
-                            spacing: 8px;
-                            for s in root.seasons : Pill {
-                                text: s.label;
-                                active: s.number == root.season;
-                                clicked => { root.select-season(s.number); }
-                            }
-                        }
+                    if root.detail-is-series : SeasonTabs {
+                        seasons: root.seasons;
+                        season: root.season;
+                        season-index: root.season-index;
+                        select(n) => { root.select-season(n); }
                     }
-                    if root.detail-is-series : ListView {
+                    if root.detail-is-series : ep-lv := ListView {
                         vertical-stretch: 1;
                         for ep in root.episodes : EpisodeRow {
                             data: ep;
                             clicked => { root.select-episode(ep.idx); }
+                            focused => {
+                                if self.y + ep-lv.content-y < 0 {
+                                    ep-lv.content-y = -self.y;
+                                } else if self.y + self.height + ep-lv.content-y > ep-lv.visible-height {
+                                    ep-lv.content-y = -(self.y + self.height - ep-lv.visible-height);
+                                }
+                            }
                         }
                     }
                     if !root.detail-is-series : Rectangle { vertical-stretch: 1; }
                 }
+                // Supporting pane: sources for the title or selected episode.
                 Rectangle {
-                    width: 460px;
-                    border-radius: 16px;
-                    background: #12141ce6;
+                    width: details.pane-w;
+                    border-radius: Shape.large;
+                    background: Theme.surface-container-low;
+                    accessible-role: complementary;
+                    accessible-label: "Zdroje";
                     VerticalLayout {
-                        padding: 18px;
-                        spacing: 10px;
-                        Text {
-                            text: "Zdroje";
-                            color: Theme.text;
-                            font-size: 20px;
-                            font-weight: 700;
-                        }
-                        Text {
-                            text: root.streams-status;
-                            color: root.streams-busy ? Theme.accent-hi : Theme.muted;
-                            font-size: 13px;
-                            wrap: word-wrap;
-                        }
-                        ListView {
-                            vertical-stretch: 1;
-                            for s in root.streams : StreamRow {
-                                data: s;
-                                clicked => { root.play-stream(s.idx); }
+                        padding: 8px;
+                        padding-top: 20px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 4px;
+                            Text {
+                                text: "Zdroje";
+                                color: Theme.on-surface;
+                                font-size: Type.title-large;
+                                font-weight: Type.medium;
+                            }
+                            Text {
+                                text: root.streams-status;
+                                color: Theme.on-surface-variant;
+                                font-size: Type.body-medium;
+                                wrap: word-wrap;
+                                accessible-live-region: polite;
                             }
                         }
+                        // Results already on screen: a quiet bar; the list stays usable.
+                        Rectangle {
+                            height: 4px;
+                            if root.streams-busy && root.streams.length > 0 : LinearProgress {
+                                x: 16px;
+                                width: parent.width - 32px;
+                            }
+                        }
+                        // First wait with nothing to show yet: the expressive indicator.
+                        if root.streams-busy && root.streams.length == 0 : HorizontalLayout {
+                            alignment: center;
+                            padding-top: 32px;
+                            LoadingIndicator {
+                                label: "Hľadajú sa zdroje";
+                            }
+                        }
+                        // Empty state with a way forward.
+                        if root.streams-none : VerticalLayout {
+                            alignment: start;
+                            vertical-stretch: 0;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 8px;
+                            spacing: 12px;
+                            Text {
+                                text: "Zdroje dodávajú addony a pluginy, ktoré si pridáš v Nastaveniach.";
+                                color: Theme.on-surface-variant;
+                                font-size: Type.body-medium;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: "Pridať zdroje";
+                                    variant: 1;
+                                    clicked => { root.open-settings(); }
+                                }
+                            }
+                        }
+                        st-lv := ListView {
+                            vertical-stretch: 1;
+                            for s[i] in root.streams : StreamRow {
+                                data: s;
+                                first: i == 0;
+                                clicked => { root.play-stream(s.idx); }
+                                focused => {
+                                    if self.y + st-lv.content-y < 0 {
+                                        st-lv.content-y = -self.y;
+                                    } else if self.y + self.height + st-lv.content-y > st-lv.visible-height {
+                                        st-lv.content-y = -(self.y + self.height - st-lv.visible-height);
+                                    }
+                                }
+                            }
+                        }
+                        Divider { }
                         HorizontalLayout {
+                            padding: 8px;
+                            padding-top: 12px;
                             spacing: 8px;
-                            url := LineEdit {
+                            TextField {
                                 horizontal-stretch: 1;
-                                placeholder-text: "Vlastná URL alebo cesta k súboru";
+                                label: "Vlastná URL alebo súbor";
+                                placeholder: "https://… alebo C:\\…";
+                                container: Theme.surface-container-low;
+                                text <=> root.url-input;
                                 accepted(text) => { root.play-url(text); }
                             }
-                            Btn {
-                                text: "Prehrať";
-                                small: true;
-                                clicked => { root.play-url(url.text); }
+                            VerticalLayout {
+                                alignment: start;
+                                padding-top: 8px;
+                                Button {
+                                    text: "Prehrať";
+                                    variant: 2;
+                                    enabled: root.url-input != "";
+                                    clicked => { root.play-url(root.url-input); }
+                                }
                             }
                         }
                     }
                 }
             }
             IconButton {
-                x: 20px;
-                y: 20px;
+                x: 12px;
+                y: 12px;
                 icon: Icons.back;
-                stroke-icon: true;
+                label: "Späť";
                 clicked => { root.go-back(); }
             }
         }
 
         // -------------------------------------------------------------- Settings
         Rectangle {
+            x: root.rail-w;
+            width: parent.width - root.rail-w;
             visible: root.page == 3;
-            background: Theme.bg;
+            opacity: root.page == 3 ? 1 : 0;
+            animate opacity { duration: root.page == 3 ? Motion.short4 : 0ms; }
+            background: Theme.surface;
+            accessible-role: main;
             sv := ScrollView {
-                y: 68px;
-                height: parent.height - 68px;
                 content-width: sv.visible-width;
                 content-height: col.preferred-height;
                 col := VerticalLayout {
-                    width: sv.visible-width;
-                    padding-left: 48px;
-                    padding-right: 48px;
-                    padding-top: 16px;
-                    padding-bottom: 48px;
+                    // Readable width on wide windows.
+                    width: min(sv.visible-width, 880px);
+                    padding-left: 40px;
+                    padding-right: 40px;
+                    padding-top: 40px;
+                    padding-bottom: 96px;
                     spacing: 12px;
                     alignment: start;
                     Text {
                         text: "Nastavenia";
-                        color: Theme.text;
-                        font-size: 30px;
-                        font-weight: 800;
-                    }
-                    if root.settings-status != "" : Text {
-                        text: root.settings-status;
-                        color: root.settings-error ? Theme.danger : Theme.accent-hi;
-                        font-size: 14px;
-                        wrap: word-wrap;
+                        color: Theme.on-surface;
+                        font-size: Type.headline-large;
                     }
 
-                    SectionTitle {
-                        title: "Addony";
-                        hint: "Katalógy, detaily a zdroje cez otvorený Stremio addon protokol. Vlož URL manifestu addonu.";
+                    SectionHeader {
+                        title: "Vzhľad";
                     }
                     HorizontalLayout {
-                        spacing: 10px;
-                        LineEdit {
+                        alignment: start;
+                        SegmentedButton {
+                            label: "Téma";
+                            options: ["Tmavý", "Svetlý", "Podľa systému"];
+                            selected: root.theme-mode;
+                            select(i) => { root.set-theme-mode(i); }
+                        }
+                    }
+
+                    SectionHeader {
+                        title: "Addony";
+                        hint: "Katalógy, detaily a zdroje cez otvorený Stremio addon protokol.";
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        TextField {
                             horizontal-stretch: 1;
-                            placeholder-text: "https://…/manifest.json";
+                            label: "URL manifestu addonu";
+                            placeholder: "https://…/manifest.json";
+                            error: root.addon-error;
                             text <=> root.addon-input;
                             accepted(text) => { root.install-addon(text); }
                         }
-                        Btn {
-                            text: "Nainštalovať";
-                            small: true;
-                            primary: true;
-                            enabled: !root.settings-busy;
-                            clicked => { root.install-addon(root.addon-input); }
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 8px;
+                            Button {
+                                text: "Nainštalovať";
+                                variant: 1;
+                                busy: root.addon-busy;
+                                enabled: root.addon-input != "";
+                                clicked => { root.install-addon(root.addon-input); }
+                            }
                         }
                     }
-                    for a in root.addons : Panel {
-                        height: arow.preferred-height;
-                        arow := HorizontalLayout {
-                            padding: 14px;
-                            spacing: 14px;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 3px;
-                                Text {
-                                    text: a.name;
-                                    color: Theme.text;
-                                    font-size: 15px;
-                                    font-weight: 700;
-                                }
-                                if a.desc != "" : Text {
-                                    text: a.desc;
-                                    color: Theme.muted;
-                                    font-size: 13px;
-                                    wrap: word-wrap;
-                                }
-                                Text {
-                                    text: a.url;
-                                    color: #6f7588;
-                                    font-size: 12px;
-                                    overflow: elide;
-                                }
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                Btn {
-                                    text: "Odstrániť";
-                                    small: true;
-                                    clicked => { root.remove-addon(a.idx); }
+                    if root.addons.length == 0 : Text {
+                        text: "Nie je nainštalovaný žiadny addon. Bez addonu s katalógom zostane Domov prázdny.";
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-medium;
+                        wrap: word-wrap;
+                    }
+                    if root.addons.length > 0 : Rectangle {
+                        height: addon-list.preferred-height;
+                        border-radius: Shape.large;
+                        background: Theme.surface-container-low;
+                        addon-list := VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            for a[i] in root.addons : VerticalLayout {
+                                if i > 0 : Divider { }
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 8px;
+                                    padding-top: 12px;
+                                    padding-bottom: 12px;
+                                    spacing: 16px;
+                                    ItemText {
+                                        headline: a.name;
+                                        supporting: a.desc;
+                                        meta: a.url;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Button {
+                                            text: "Odstrániť";
+                                            variant: 3;
+                                            danger: true;
+                                            clicked => { root.remove-addon(a.idx); }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    SectionTitle {
+                    SectionHeader {
                         title: "Pluginy";
-                        hint: "Repozitáre JavaScript scraperov kompatibilné s Nuvio. Bežia izolovane v QuickJS, každý s časovým limitom.";
+                        hint: "Repozitáre JavaScript scraperov kompatibilné s Nuvio. Každý beží izolovane, s časovým limitom.";
                     }
                     HorizontalLayout {
-                        spacing: 10px;
-                        LineEdit {
+                        spacing: 12px;
+                        TextField {
                             horizontal-stretch: 1;
-                            placeholder-text: "https://…/manifest.json";
+                            label: "URL repozitára pluginov";
+                            placeholder: "https://…/manifest.json";
+                            error: root.repo-error;
                             text <=> root.repo-input;
                             accepted(text) => { root.add-repo(text); }
                         }
-                        Btn {
-                            text: "Pridať repozitár";
-                            small: true;
-                            primary: true;
-                            enabled: !root.settings-busy;
-                            clicked => { root.add-repo(root.repo-input); }
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 8px;
+                            Button {
+                                text: "Pridať";
+                                variant: 1;
+                                busy: root.repo-busy;
+                                enabled: root.repo-input != "";
+                                clicked => { root.add-repo(root.repo-input); }
+                            }
                         }
                     }
-                    for r in root.repos : Panel {
-                        height: rcol.preferred-height;
-                        rcol := VerticalLayout {
-                            padding: 14px;
-                            spacing: 8px;
+                    if root.repos.length == 0 : Text {
+                        text: "Nie je pridaný žiadny repozitár pluginov.";
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-medium;
+                        wrap: word-wrap;
+                    }
+                    for r in root.repos : Rectangle {
+                        height: repo-col.preferred-height;
+                        border-radius: Shape.large;
+                        background: Theme.surface-container-low;
+                        repo-col := VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
                             HorizontalLayout {
-                                spacing: 10px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 3px;
-                                    Text {
-                                        text: r.name;
-                                        color: Theme.text;
-                                        font-size: 15px;
-                                        font-weight: 700;
-                                    }
-                                    if r.desc != "" : Text {
-                                        text: r.desc;
-                                        color: Theme.muted;
-                                        font-size: 13px;
-                                        wrap: word-wrap;
-                                    }
-                                    Text {
-                                        text: r.url;
-                                        color: #6f7588;
-                                        font-size: 12px;
-                                        overflow: elide;
-                                    }
+                                padding-left: 16px;
+                                padding-right: 8px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 8px;
+                                ItemText {
+                                    headline: r.name;
+                                    supporting: r.desc;
+                                    meta: r.url;
                                 }
                                 VerticalLayout {
                                     alignment: center;
-                                    Btn {
+                                    Button {
                                         text: "Obnoviť";
-                                        small: true;
-                                        enabled: !root.settings-busy;
+                                        variant: 3;
+                                        enabled: !root.repo-busy;
                                         clicked => { root.refresh-repo(r.idx); }
                                     }
                                 }
                                 VerticalLayout {
                                     alignment: center;
-                                    Btn {
+                                    Button {
                                         text: "Odstrániť";
-                                        small: true;
+                                        variant: 3;
+                                        danger: true;
                                         clicked => { root.remove-repo(r.idx); }
                                     }
                                 }
                             }
-                            for s in r.scrapers : HorizontalLayout {
-                                spacing: 12px;
-                                padding-left: 4px;
-                                Switch {
-                                    checked: s.enabled;
-                                    toggled => { root.toggle-scraper(s.repo, s.idx, self.checked); }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    horizontal-stretch: 1;
-                                    Text {
-                                        text: s.name;
-                                        color: Theme.text;
-                                        font-size: 14px;
+                            for s in r.scrapers : VerticalLayout {
+                                Divider { }
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 24px;
+                                    padding-top: 10px;
+                                    padding-bottom: 10px;
+                                    spacing: 16px;
+                                    ItemText {
+                                        headline: s.name;
+                                        supporting: s.desc;
                                     }
-                                    if s.desc != "" : Text {
-                                        text: s.desc;
-                                        color: Theme.muted;
-                                        font-size: 12px;
-                                        overflow: elide;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Switch {
+                                            label: s.name;
+                                            checked: s.enabled;
+                                            toggled(on) => { root.toggle-scraper(s.repo, s.idx, on); }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    SectionTitle {
-                        title: "TMDB API kľúč";
-                        hint: "Niektoré pluginy potrebujú vlastný kľúč (zadarmo na themoviedb.org). Ukladá sa len lokálne.";
+                    SectionHeader {
+                        title: "TMDB";
+                        hint: "Niektoré pluginy potrebujú vlastný API kľúč (zadarmo na themoviedb.org).";
                     }
                     HorizontalLayout {
-                        spacing: 10px;
-                        LineEdit {
+                        spacing: 12px;
+                        TextField {
                             horizontal-stretch: 1;
-                            placeholder-text: "API kľúč (v3)";
+                            label: "TMDB API kľúč (v3)";
+                            supporting: "Ukladá sa len v tomto počítači.";
+                            password: true;
                             text <=> root.tmdb-key;
                             accepted(text) => { root.save-tmdb-key(text); }
                         }
-                        Btn {
-                            text: "Uložiť";
-                            small: true;
-                            clicked => { root.save-tmdb-key(root.tmdb-key); }
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 8px;
+                            Button {
+                                text: "Uložiť";
+                                variant: 1;
+                                clicked => { root.save-tmdb-key(root.tmdb-key); }
+                            }
                         }
                     }
-                    Rectangle { height: 20px; }
+                    Rectangle { height: 24px; }
                     Text {
                         text: "AbsoluteCinema je open-source softvér (GPL-3.0). Neobsahuje žiadny obsah ani zdroje; addony a pluginy si pridávaš sám a zodpovedáš za ich použitie.";
-                        color: #6f7588;
-                        font-size: 12px;
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-small;
                         wrap: word-wrap;
                     }
                 }
-            }
-            NavBar {
-                y: 0;
-                tab: "";
-                solid: true;
-                search-text <=> root.search-text;
-                select(t) => { root.select-tab(t); }
-                search(t) => { root.search(t); }
-                settings => { }
             }
         }
 
@@ -1314,101 +1624,101 @@ export component AppWindow inherits Window {
                 clicked => { root.toggle-pause(); }
                 double-clicked => { root.toggle-fullscreen(); }
             }
-            if (root.loading || root.buffering) && root.error == "" : Rectangle {
-                width: 150px;
-                height: 44px;
-                border-radius: 22px;
-                background: #000000a0;
-                Text {
-                    text: "Načítavam…";
-                    color: Theme.text;
-                    font-size: 15px;
-                }
+            if (root.loading || root.buffering) && root.error == "" : LoadingIndicator {
+                size: 72px;
+                contained: true;
+                container: Media.primary-container;
+                tint: Media.on-primary-container;
+                label: root.loading ? "Načítava sa video" : "Načítava sa vyrovnávacia pamäť";
             }
             if root.error != "" : Rectangle {
-                width: min(parent.width - 80px, 640px);
-                height: err.preferred-height + 32px;
-                border-radius: 12px;
-                background: #2a1018e6;
-                err := Text {
-                    width: parent.width - 32px;
-                    text: root.error;
-                    color: #ffb4c0;
-                    font-size: 14px;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
+                width: min(parent.width - 80px, 560px);
+                height: err-col.preferred-height;
+                border-radius: Shape.large;
+                background: Media.error-container;
+                accessible-role: AccessibleRole.text;
+                accessible-live-region: polite;
+                err-col := VerticalLayout {
+                    padding: 24px;
+                    spacing: 16px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Icon {
+                            icon: Icons.error;
+                            color: Media.on-error-container;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.error;
+                            color: Media.on-error-container;
+                            font-size: Type.body-large;
+                            wrap: word-wrap;
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        Button {
+                            text: "Vybrať iný zdroj";
+                            clicked => { root.player-back(); }
+                        }
+                    }
                 }
             }
             Rectangle {
                 opacity: root.controls-visible ? 1 : 0;
                 visible: self.opacity > 0.01;
-                animate opacity { duration: 220ms; }
+                animate opacity { duration: Motion.effects-default; easing: Easing.effects-default; }
                 Rectangle {
                     y: 0;
-                    height: 110px;
-                    background: @linear-gradient(180deg, #000000b0 0%, #00000000 100%);
+                    height: 112px;
+                    background: @linear-gradient(180deg, Media.scrim.with-alpha(0.7) 0%, Media.scrim.with-alpha(0) 100%);
                 }
                 Rectangle {
-                    y: parent.height - 160px;
-                    height: 160px;
-                    background: @linear-gradient(0deg, #000000d0 0%, #00000000 100%);
+                    y: parent.height - 196px;
+                    height: 196px;
+                    background: @linear-gradient(0deg, Media.scrim.with-alpha(0.85) 0%, Media.scrim.with-alpha(0) 100%);
                 }
                 b-back := IconButton {
-                    x: 20px;
-                    y: 20px;
+                    x: 16px;
+                    y: 16px;
                     icon: Icons.back;
-                    stroke-icon: true;
+                    label: "Späť";
+                    media: true;
                     clicked => { root.player-back(); }
                 }
                 Text {
                     x: 76px;
-                    y: 30px;
+                    y: 28px;
                     width: parent.width - 120px;
                     text: root.player-title;
-                    color: Theme.text;
-                    font-size: 18px;
-                    font-weight: 600;
+                    color: Media.on-surface;
+                    font-size: Type.title-large;
+                    font-weight: Type.medium;
                     overflow: elide;
                 }
                 seek := SeekBar {
                     x: 28px;
-                    y: parent.height - 96px;
+                    y: parent.height - 124px;
                     width: parent.width - 56px;
                     position: root.position;
                     duration: root.duration;
                     seek(t) => { root.seek-to(t); }
                 }
+                // Left: volume and time.
                 HorizontalLayout {
                     x: 20px;
-                    y: parent.height - 66px;
-                    width: parent.width - 40px;
-                    height: 52px;
-                    spacing: 6px;
-                    b-play := IconButton {
-                        size: 50px;
-                        icon: root.paused ? Icons.play : Icons.pause;
-                        clicked => { root.toggle-pause(); }
-                    }
-                    b-rew := IconButton {
-                        label: "−10";
-                        clicked => { root.seek-relative(-10); }
-                    }
-                    b-fwd := IconButton {
-                        label: "+10";
-                        clicked => { root.seek-relative(10); }
-                    }
-                    Rectangle { width: 8px; }
+                    y: parent.height - 88px;
+                    height: 72px;
+                    spacing: 4px;
                     VerticalLayout {
                         alignment: center;
-                        Path {
-                            width: 22px;
-                            height: 22px;
-                            viewbox-width: 24;
-                            viewbox-height: 24;
-                            commands: Icons.volume;
-                            fill: Theme.text;
+                        Icon {
+                            icon: Icons.volume;
+                            filled: true;
+                            color: Media.on-surface;
                         }
                     }
+                    Rectangle { width: 4px; }
                     VerticalLayout {
                         alignment: center;
                         vol := VolumeBar {
@@ -1416,19 +1726,103 @@ export component AppWindow inherits Window {
                             set-volume(v) => { root.set-volume(v); }
                         }
                     }
-                    Rectangle { width: 14px; }
+                    Rectangle { width: 16px; }
                     Text {
                         text: root.time-text;
-                        color: Theme.text;
-                        font-size: 14px;
+                        color: Media.on-surface;
+                        font-size: Type.label-large;
+                        font-weight: Type.medium;
                         vertical-alignment: center;
                     }
-                    Rectangle { horizontal-stretch: 1; }
-                    b-fs := IconButton {
-                        icon: root.fullscreen ? Icons.windowed : Icons.fullscreen;
-                        stroke-icon: true;
-                        clicked => { root.toggle-fullscreen(); }
+                }
+                // Center: transport controls in an Expressive floating toolbar.
+                // The play button is the wide variant and turns from round
+                // (paused) to square (playing); its icon and name change too.
+                transport := Rectangle {
+                    property <length> rest-y: parent.height - 88px;
+                    x: (parent.width - self.width) / 2;
+                    y: root.controls-visible ? self.rest-y : self.rest-y + 16px;
+                    animate y { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+                    width: tb.preferred-width;
+                    height: 72px;
+                    border-radius: self.height / 2;
+                    background: Media.container;
+                    accessible-role: groupbox;
+                    accessible-label: "Prehrávanie";
+                    tb := HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 4px;
+                        alignment: center;
+                        VerticalLayout {
+                            alignment: center;
+                            b-rew := IconButton {
+                                icon: Icons.rewind;
+                                label: "Späť o 10 s";
+                                media: true;
+                                tip-above: true;
+                                clicked => { root.seek-relative(-10); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            b-play := IconButton {
+                                size: 56px;
+                                wide: true;
+                                variant: 2;
+                                media: true;
+                                selected: !root.paused;
+                                icon: root.paused ? Icons.play : Icons.pause;
+                                icon-filled: true;
+                                label: root.paused ? "Prehrať" : "Pozastaviť";
+                                tip-above: true;
+                                clicked => { root.toggle-pause(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            b-fwd := IconButton {
+                                icon: Icons.forward;
+                                label: "Dopredu o 10 s";
+                                media: true;
+                                tip-above: true;
+                                clicked => { root.seek-relative(10); }
+                            }
+                        }
                     }
+                }
+                // Right: window mode.
+                b-fs := IconButton {
+                    x: parent.width - self.width - 20px;
+                    y: parent.height - 88px + (72px - self.height) / 2;
+                    icon: root.fullscreen ? Icons.windowed : Icons.fullscreen;
+                    label: root.fullscreen ? "Ukončiť celú obrazovku" : "Celá obrazovka";
+                    media: true;
+                    tip-above: true;
+                    clicked => { root.toggle-fullscreen(); }
+                }
+            }
+        }
+
+        // -------------------------------------------------------------- Snackbar
+        if root.snack-open && root.page != 2 : Snackbar {
+            x: root.rail-w + 24px;
+            y: root.height - self.height - 24px;
+            text: root.snack-text;
+            action: root.snack-action;
+            action-clicked => {
+                root.snack-open = false;
+                root.snack-action-clicked();
+            }
+            dismiss => { root.close-snack(); }
+        }
+        Timer {
+            interval: 250ms;
+            running: root.snack-open;
+            triggered => {
+                root.snack-left -= 250;
+                if root.snack-left <= 0 {
+                    root.close-snack();
                 }
             }
         }
@@ -1439,7 +1833,7 @@ export component AppWindow inherits Window {
             y: 14px;
             width: hud.preferred-width + 22px;
             height: hud.preferred-height + 16px;
-            border-radius: 8px;
+            border-radius: Shape.small;
             background: #000000c4;
             hud := Text {
                 text: root.perf-text == "" ? "meriam…" : root.perf-text;

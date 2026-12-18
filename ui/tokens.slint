@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Material 3 design tokens. Screens use these semantic roles only; literal
+// values live here. Colors are a "tonal spot" scheme generated from the brand
+// seed #8b6cff (tone = CIELAB L*); every on-color/container pair was checked
+// for at least 4.5:1 contrast in both themes.
+
+export global Theme {
+    in-out property <bool> dark: true;
+
+    out property <color> primary: dark ? #d1bcff : #655495;
+    out property <color> on-primary: dark ? #332661 : #ffffff;
+    out property <color> primary-container: dark ? #4c3c7b : #e9ddff;
+    out property <color> on-primary-container: dark ? #e9ddff : #1a1249;
+    out property <color> secondary: dark ? #ccc2df : #635a74;
+    out property <color> on-secondary: dark ? #342d44 : #ffffff;
+    out property <color> secondary-container: dark ? #4b435b : #e8defc;
+    out property <color> on-secondary-container: dark ? #e8defc : #1e182d;
+    out property <color> tertiary: dark ? #f7b5c4 : #864d5c;
+    out property <color> tertiary-container: dark ? #6c3645 : #ffd9e1;
+    out property <color> on-tertiary-container: dark ? #ffd9e1 : #3a071a;
+    out property <color> error: dark ? #ffb4a9 : #c00020;
+    out property <color> on-error: dark ? #68000b : #ffffff;
+    out property <color> error-container: dark ? #930016 : #ffdad5;
+    out property <color> on-error-container: dark ? #ffdad5 : #3c0700;
+
+    out property <color> surface: dark ? #151219 : #fbf8ff;
+    out property <color> surface-bright: dark ? #3a383f : #fbf8ff;
+    out property <color> surface-container-lowest: dark ? #100d15 : #ffffff;
+    out property <color> surface-container-low: dark ? #1d1a21 : #f5f2fb;
+    out property <color> surface-container: dark ? #211e25 : #f0ecf6;
+    out property <color> surface-container-high: dark ? #2b2930 : #eae7f0;
+    out property <color> surface-container-highest: dark ? #36343b : #e4e1ea;
+    out property <color> on-surface: dark ? #e4e1ea : #1d1a21;
+    out property <color> on-surface-variant: dark ? #cac4d4 : #494552;
+    out property <color> outline: dark ? #948e9e : #7a7584;
+    out property <color> outline-variant: dark ? #494552 : #cac4d4;
+    out property <color> inverse-surface: dark ? #e4e1ea : #322f36;
+    out property <color> inverse-on-surface: dark ? #322f36 : #f3eff9;
+    out property <color> inverse-primary: dark ? #655495 : #d1bcff;
+    out property <color> scrim: #000000;
+    out property <color> shadow: #000000;
+}
+
+// The player always sits on video, so its controls use the dark scheme
+// whatever the app theme is.
+export global Media {
+    out property <color> on-surface: #e4e1ea;
+    out property <color> on-surface-variant: #cac4d4;
+    out property <color> primary: #d1bcff;
+    out property <color> on-primary: #332661;
+    out property <color> primary-container: #4c3c7b;
+    out property <color> on-primary-container: #e9ddff;
+    out property <color> track: #ffffff40;
+    out property <color> scrim: #000000;
+    out property <color> error-container: #930016;
+    out property <color> on-error-container: #ffdad5;
+    out property <color> container: #211e25e6;
+    out property <color> inverse-surface: #e4e1ea;
+    out property <color> inverse-on-surface: #322f36;
+}
+
+// State-layer and disabled opacities.
+export global State {
+    out property <float> hover: 0.08;
+    out property <float> focus: 0.10;
+    out property <float> pressed: 0.10;
+    out property <float> disabled-content: 0.38;
+    out property <float> disabled-container: 0.12;
+}
+
+// Type scale. Sizes follow the M3 roles; the face is the platform UI font.
+export global Type {
+    out property <length> display-large: 57px;
+    out property <length> display-medium: 45px;
+    out property <length> display-small: 36px;
+    out property <length> headline-large: 32px;
+    out property <length> headline-medium: 28px;
+    out property <length> headline-small: 24px;
+    out property <length> title-large: 22px;
+    out property <length> title-medium: 16px;
+    out property <length> title-small: 14px;
+    out property <length> body-large: 16px;
+    out property <length> body-medium: 14px;
+    out property <length> body-small: 12px;
+    out property <length> label-large: 14px;
+    out property <length> label-medium: 12px;
+    out property <length> label-small: 11px;
+    out property <int> regular: 400;
+    out property <int> medium: 500;
+    out property <int> emphasized: 700;
+}
+
+// Shape scale (corner radii), including the Expressive additions
+// (large-increased, extra-large-increased, extra-extra-large).
+export global Shape {
+    out property <length> extra-small: 4px;
+    out property <length> small: 8px;
+    out property <length> medium: 12px;
+    out property <length> large: 16px;
+    out property <length> large-increased: 20px;
+    out property <length> extra-large: 28px;
+    out property <length> extra-large-increased: 32px;
+    out property <length> extra-extra-large: 48px;
+}
+
+// Motion. Durations collapse to zero when the system asks for reduced motion
+// (Windows: "Animation effects" off), so every state still lands at once.
+//
+// Two schemes, used by intensity:
+// - standard (durations + `standard` easing): routine effects such as color
+//   and opacity on lists, fields and settings;
+// - expressive springs, approximated as cubic curves with the M3 Expressive
+//   motion-scheme values: `spatial-*` for position, size and shape (they
+//   overshoot slightly), `effects-*` for color and opacity. Only the primary
+//   action, the player, navigation and loading use them.
+export global Motion {
+    in-out property <bool> reduce;
+    out property <duration> short2: reduce ? 0ms : 100ms;
+    out property <duration> short4: reduce ? 0ms : 200ms;
+    out property <duration> medium2: reduce ? 0ms : 300ms;
+    out property <duration> medium4: reduce ? 0ms : 400ms;
+    out property <duration> long2: reduce ? 0ms : 500ms;
+    out property <duration> spatial-fast: reduce ? 0ms : 350ms;
+    out property <duration> spatial-default: reduce ? 0ms : 500ms;
+    out property <duration> effects-fast: reduce ? 0ms : 150ms;
+    out property <duration> effects-default: reduce ? 0ms : 200ms;
+}
+
+// Easing curves for the Motion durations (kept apart from Motion, which the
+// Rust side sets and which cannot carry easing values).
+export global Easing {
+    out property <easing> standard: cubic-bezier(0.2, 0, 0, 1);
+    out property <easing> spatial-fast: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+    out property <easing> spatial-default: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+    out property <easing> effects-fast: cubic-bezier(0.31, 0.94, 0.34, 1.00);
+    out property <easing> effects-default: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+}
+
+// Icons drawn for this app on a 24-unit grid (stroke icons unless noted).
+export global Icons {
+    out property <string> home: "M3.5 10.5 L12 3.5 L20.5 10.5 M5.5 9 L5.5 20 L10 20 L10 14.5 L14 14.5 L14 20 L18.5 20 L18.5 9";
+    out property <string> movie: "M4 4 L20 4 L20 20 L4 20 Z M8 4 L8 20 M16 4 L16 20 M4 9.3 L8 9.3 M4 14.7 L8 14.7 M16 9.3 L20 9.3 M16 14.7 L20 14.7";
+    out property <string> tv: "M3 7.5 L21 7.5 L21 19.5 L3 19.5 Z M8 3 L12 7.5 L16 3";
+    out property <string> search: "M10.5 4 A6.5 6.5 0 1 1 10.5 17 A6.5 6.5 0 1 1 10.5 4 Z M15.3 15.3 L20 20";
+    out property <string> settings: "M4 7 L12.5 7 M16.5 7 L20 7 M14.5 4.5 L14.5 9.5 M4 17 L7.5 17 M11.5 17 L20 17 M9.5 14.5 L9.5 19.5";
+    out property <string> back: "M20 12 L4.5 12 M11 5.5 L4.5 12 L11 18.5";
+    out property <string> left: "M15 5 L8 12 L15 19";
+    out property <string> right: "M9 5 L16 12 L9 19";
+    out property <string> close: "M6 6 L18 18 M18 6 L6 18";
+    out property <string> check: "M5 12.5 L10 17.5 L19 7";
+    out property <string> error: "M12 3 A9 9 0 1 1 12 21 A9 9 0 1 1 12 3 Z M12 7.5 L12 13 M12 16.3 L12 16.7";
+    out property <string> eye: "M2.5 12 Q12 3 21.5 12 Q12 21 2.5 12 Z M12 9 A3 3 0 1 1 12 15 A3 3 0 1 1 12 9 Z";
+    out property <string> eye-off: "M2.5 12 Q12 3 21.5 12 Q12 21 2.5 12 Z M12 9 A3 3 0 1 1 12 15 A3 3 0 1 1 12 9 Z M4 4 L20 20";
+    out property <string> rewind: "M11.5 6 L5.5 12 L11.5 18 M18.5 6 L12.5 12 L18.5 18";
+    out property <string> forward: "M12.5 6 L18.5 12 L12.5 18 M5.5 6 L11.5 12 L5.5 18";
+    out property <string> fullscreen: "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15";
+    out property <string> windowed: "M9 4 L9 9 L4 9 M20 9 L15 9 L15 4 M15 20 L15 15 L20 15 M4 15 L9 15 L9 20";
+    // Filled icons.
+    out property <string> play: "M8 5 L19 12 L8 19 Z";
+    out property <string> pause: "M6.5 5 L10 5 L10 19 L6.5 19 Z M14 5 L17.5 5 L17.5 19 L14 19 Z";
+    out property <string> volume: "M3.5 9.5 L7.5 9.5 L12.5 5 L12.5 19 L7.5 14.5 L3.5 14.5 Z M15.5 8.5 Q18 12 15.5 15.5 L16.8 16.6 Q20 12 16.8 7.4 Z";
+}

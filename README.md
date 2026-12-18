@@ -17,6 +17,7 @@ metadátový addon Cinemeta; addony a pluginy so zdrojmi si používateľ pridá
 | Vrstva | Súbor | Poznámka |
 |---|---|---|
 | UI | `ui/app.slint` | Domov/Filmy/Seriály, vyhľadávanie, detail, nastavenia, prehrávač, HUD (F3) |
+| Dizajn | `ui/tokens.slint`, `ui/components.slint` | Material 3 Expressive: tokeny (farby, typografia, tvary, pohyb) a vlastné komponenty |
 | Prehliadanie | `src/home.rs` | Rady z katalógov všetkých addonov; plagáty a ďalšie strany sa načítavajú len pre to, čo je v zábere |
 | Detail | `src/details.rs` | Metadáta, série, epizódy, zoznam zdrojov dopĺňaný priebežne |
 | Addony | `src/addons.rs` | Stremio addon protokol: manifest, katalógy, meta, streamy |
@@ -55,6 +56,30 @@ cargo test --release
 
 V zabalenej verzii stačí položiť `libmpv-2.dll` vedľa `AbsoluteCinema.exe`.
 
+## Dizajn (Material 3 Expressive)
+
+UI používa Material 3 s Expressive prvkami. Obrazovky berú farby, typografiu, tvary a pohyb
+len zo sémantických tokenov v `ui/tokens.slint`. Komponenty v `ui/components.slint` majú stavy
+hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné mená a ciele aspoň 48 px.
+
+- **Farby:** tmavá aj svetlá schéma („tonal spot“ zo semienka #8b6cff). Každá dvojica popredia
+  a pozadia má kontrast aspoň 4,5 : 1. Prehrávač je vždy tmavý, lebo leží na videu.
+- **Kde je Expressive:** hlavná akcia na Domove (veľké tlačidlo, ktorého rohy sa pri stlačení
+  zhranatia), prehrávač (plávajúci toolbar; široké play/pause tlačidlo je pri pauze okrúhle
+  a pri prehrávaní hranaté, mení sa aj ikona a názov), indikátor v navigácii, ktorý sa pri
+  výbere roztiahne, prechod na detail s pružinovým pohybom a morfujúci `LoadingIndicator`
+  pri čakaní bez obsahu.
+- **Kde je pokojné:** nastavenia, zoznamy epizód a zdrojov, polia a snackbar. Zostávajú pri
+  štandardnom M3 a krátkych prechodoch, ako odporúča Expressive „intensity budget“.
+- **Pohyb:** pružinové krivky z M3 Expressive motion scheme (`spatial-*` pre polohu, veľkosť
+  a tvar, `effects-*` pre farbu a priehľadnosť). Ak sú vo Windows vypnuté animačné efekty,
+  všetky prechody sú okamžité a indikátor načítavania sa iba pomaly otáča.
+- **Klávesnica:** Tab prechádza ovládacie prvky (fokus sa ukáže len pri klávesnici), šípky
+  posúvajú v radoch a záložkách sérií, Enter/medzerník aktivuje, PageUp/PageDown posúva stránku.
+- **Odchýlky od špecifikácie:** písmo je systémové (Segoe UI), nie Roboto Flex. Komponenty
+  sú vlastné, nie z Material štýlu Slintu, ktorý má pevnú paletu. Pružiny sú aproximované
+  kubickými krivkami, lebo Slint nemá fyzikálne animácie.
+
 ## Premenné prostredia
 
 | Premenná | Význam |
@@ -62,7 +87,8 @@ V zabalenej verzii stačí položiť `libmpv-2.dll` vedľa `AbsoluteCinema.exe`.
 | `ACINEMA_LIBMPV` | Cesta k `libmpv-2.dll` (inak sa hľadá vedľa `AbsoluteCinema.exe`) |
 | `ACINEMA_HUD` | Zapne výkonový HUD hneď po štarte |
 | `ACINEMA_SMOKE` | Automatický test: posúva domovskú obrazovku, otvorí titul, prehrá ukážku, pretáča, loguje výkon a záseky, skončí |
-| `ACINEMA_START` | `details`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku (pre vývoj) |
+| `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `play:<url>` rovno prehrá adresu (pre vývoj) |
+| `ACINEMA_THEME` | `light` alebo `dark`: vynúti tému bez uloženia (pre vývoj) |
 | `ACINEMA_PLUGIN_LOG` | Vypisuje `console.log` pluginov a chyby ich JS úloh |
 | `ACINEMA_VSYNC=dwm` | Časovanie snímok podľa kompozítora (`DwmFlush`) namiesto vsyncu ovládača |
 
@@ -81,6 +107,10 @@ vyrovnávacia pamäť mpv).
 ## Známe obmedzenia
 
 - Pár sekúnd po skoku vo videe sa objavilo ojedinelé zaseknutie (~150 ms); príčina ešte nie je známa.
+- Testovacie HLS video v smoke teste sa občas po pár sekundách zasekne na strane siete
+  (poškodené pakety); vtedy smoke test ukazuje ~10 FPS, hoci UI nič nebrzdí.
+- Veľkosť písma nesleduje systémové zväčšenie textu a zmena systémovej témy počas behu sa
+  prejaví až po reštarte (pri voľbe „Podľa systému“).
 - Pri zapnutom vsyncu ovládača sa obrazovky bez videa počas animácie kreslia rýchlejšie, než je
   frekvencia displeja (ovládač ich nesynchronizuje); nespôsobuje to záseky, len zbytočnú prácu GPU.
 - Pri prvom spustení videa môže byť jednorazový zásek (kompilácia shaderov mpv).

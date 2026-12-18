@@ -104,6 +104,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     mark(started, "backend selected");
     let ui = AppWindow::new()?;
     mark(started, "window created");
+    ui.global::<Motion>().set_reduce(!system_animations_enabled());
+    if let Ok(theme) = std::env::var("ACINEMA_THEME") {
+        // Development aid: preview a theme without changing the saved setting.
+        ui.set_theme_mode(if theme == "light" { 1 } else { 0 });
+    }
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
     STATE.with(|s| s.borrow_mut().volume = 100.0);
 
@@ -137,11 +142,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if smoke() {
         run_smoke_test();
     }
-    // Development aid: ACINEMA_START=details|settings|scrolled opens that screen.
+    // Development aid: ACINEMA_START=details|settings|scrolled|search|series
+    // opens that screen; ACINEMA_START=play:<url> plays a URL straight away.
     if let Ok(start) = std::env::var("ACINEMA_START") {
         slint::Timer::single_shot(Duration::from_secs(3), move || match start.as_str() {
+            url if url.starts_with("play:") => play(
+                addons::Stream { url: url["play:".len()..].into(), ..Default::default() },
+                "Test prehrávania".into(),
+            ),
             "settings" => with_ui(|ui| ui.invoke_open_settings()),
             "scrolled" => with_ui(|ui| ui.invoke_scroll_by(700.0)),
+            "search" => with_ui(|ui| ui.invoke_select_tab("search".into())),
+            "series" => {
+                home::show("series", "");
+                slint::Timer::single_shot(Duration::from_secs(3), || {
+                    if let Some((shelf, idx)) = home::first_card() {
+                        with_ui(|ui| ui.global::<Home>().invoke_open(shelf, idx));
+                    }
+                });
+            }
             _ => {
                 if let Some((shelf, idx)) = home::first_card() {
                     with_ui(|ui| ui.global::<Home>().invoke_open(shelf, idx));
@@ -154,6 +173,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.run()?;
     ui.hide()?;
     drop(ui);
+    // A removal still waiting in the undo snackbar becomes permanent.
+    settings_page::finalize();
 
     match ready_player() {
         Some(p) if !VIDEO_ALIVE.load(Ordering::SeqCst) => p.destroy(),
@@ -186,7 +207,22 @@ fn first_run() {
     });
 }
 
-fn with_page() -> i32 {
+/// Whether Windows' "Animation effects" setting is on; off means the user
+/// asked for reduced motion.
+#[cfg(windows)]
+fn system_animations_enabled() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+    let mut on: i32 = 1;
+    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+    ok == 0 || on != 0
+}
+
+#[cfg(not(windows))]
+fn system_animations_enabled() -> bool {
+    true
+}
+
+pub fn with_page() -> i32 {
     let mut page = 0;
     with_ui(|ui| page = ui.get_page());
     page
@@ -202,20 +238,32 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_search(|text| {
         let text = text.trim().to_string();
         if text.is_empty() {
-            home::show("home", "");
+            home::show("search", "");
         } else {
             home::show("search", &text);
         }
     });
     ui.on_go_back(|| {
-        let page = with_page();
-        if page == 1 {
-            details::cancel_search();
-        }
-        with_ui(|ui| ui.set_page(0));
-        if page == 3 {
-            // Addons may have changed.
-            home::show(&home::current_tab(), "");
+        match with_page() {
+            1 => {
+                details::cancel_search();
+                with_ui(|ui| ui.set_page(0));
+            }
+            3 => {
+                let (back, changed) = settings_page::leave();
+                if back == 1 {
+                    with_ui(|ui| ui.set_page(1));
+                    if changed {
+                        // New sources: search again for the open title.
+                        details::research();
+                    }
+                } else if changed {
+                    home::show(&home::current_tab(), "");
+                } else {
+                    with_ui(|ui| ui.set_page(0));
+                }
+            }
+            _ => with_ui(|ui| ui.set_page(0)),
         }
     });
     ui.on_play_url(|text| {

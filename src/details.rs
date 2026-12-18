@@ -29,6 +29,10 @@ struct DetailState {
     unsupported: usize,
     failed: Vec<String>,
     note: Option<String>,
+    seasons: Vec<u32>,
+    /// What the current source search is for, so it can be re-run after the
+    /// user adds sources in Settings.
+    last_target: Option<Target>,
 }
 
 thread_local! {
@@ -97,6 +101,8 @@ pub fn open(meta: Meta, poster: Option<slint::Image>) {
         d.streams.clear();
         d.streams_model.set_vec(vec![]);
         d.episodes_model.set_vec(vec![]);
+        d.seasons.clear();
+        d.last_target = None;
         d.generation
     });
     let is_series = meta.kind == "series";
@@ -111,6 +117,8 @@ pub fn open(meta: Meta, poster: Option<slint::Image>) {
         ui.set_seasons(ModelRc::default());
         ui.set_streams_status("".into());
         ui.set_streams_busy(false);
+        ui.set_streams_none(false);
+        ui.set_url_input("".into());
         ui.set_page(1);
     });
     request_images(&meta, poster.is_none(), generation);
@@ -164,6 +172,7 @@ fn on_detail(generation: u64, result: Result<Detail, String>) {
                 let mut d = d.borrow_mut();
                 d.meta.name = meta.name.clone();
                 d.detail = Some(detail);
+                d.seasons = seasons.clone();
             });
             if is_series {
                 with_ui(|ui| {
@@ -225,9 +234,13 @@ fn select_season(season: u32) {
         d.season = season;
         d.season_episodes = eps;
         d.selected = None;
-        episode_items(&d)
+        (episode_items(&d), d.seasons.iter().position(|&s| s == season).unwrap_or(0))
     });
-    with_ui(|ui| ui.set_season(season as i32));
+    let (items, index) = items;
+    with_ui(|ui| {
+        ui.set_season(season as i32);
+        ui.set_season_index(index as i32);
+    });
     DETAIL.with(|d| d.borrow().episodes_model.set_vec(items));
 }
 
@@ -281,12 +294,20 @@ pub fn cancel_search() {
     });
 }
 
+/// Runs the last source search again, e.g. after sources were added.
+pub fn research() {
+    if let Some(t) = DETAIL.with(|d| d.borrow().last_target.clone()) {
+        start_search(t);
+    }
+}
+
 fn start_search(target: Target) {
     cancel_search();
     let cancel = Arc::new(AtomicBool::new(false));
     let search_generation = DETAIL.with(|d| {
         let mut d = d.borrow_mut();
         d.cancel = Some(cancel.clone());
+        d.last_target = Some(target.clone());
         d.streams.clear();
         d.streams_model.set_vec(vec![]);
         d.total = 0;
@@ -351,18 +372,16 @@ fn on_source(search_generation: u64, ev: Event) {
 }
 
 fn update_status() {
-    let (text, busy) = DETAIL.with(|d| {
+    let (text, busy, none) = DETAIL.with(|d| {
         let d = d.borrow();
         let found = d.streams.len();
         let mut parts = Vec::new();
         let busy = d.answered < d.total;
         if d.total == 0 {
             parts.push(
-                d.note.clone().unwrap_or_else(|| {
-                    "Žiadny nainštalovaný addon ani plugin neposkytuje zdroje. Pridaj ich v Nastaveniach, alebo prehraj vlastnú URL nižšie.".into()
-                }),
+                d.note.clone().unwrap_or_else(|| "Žiadny nainštalovaný addon ani plugin neposkytuje zdroje.".into()),
             );
-            return (parts.join(" "), false);
+            return (parts.join(" "), false, true);
         }
         if busy {
             parts.push(format!("Hľadám zdroje… {}/{} · nájdených {found}", d.answered, d.total));
@@ -380,11 +399,12 @@ fn update_status() {
         if let Some(n) = &d.note {
             parts.push(n.clone());
         }
-        (parts.join(" "), busy)
+        (parts.join(" "), busy, !busy && found == 0)
     });
     with_ui(|ui| {
         ui.set_streams_status(text.into());
         ui.set_streams_busy(busy);
+        ui.set_streams_none(none);
     });
 }
 

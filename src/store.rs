@@ -14,6 +14,8 @@ pub struct Settings {
     pub addons: Vec<Addon>,
     pub plugin_repos: Vec<Repo>,
     pub tmdb_api_key: String,
+    /// 0 = dark, 1 = light, 2 = follow the system.
+    pub theme_mode: i32,
     /// Set once the default addons were installed, so removing them sticks.
     pub initialized: bool,
 }

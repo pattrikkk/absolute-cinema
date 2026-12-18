@@ -1,28 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Settings screen: install and remove addons, plugin repositories and the
-//! scrapers in them, and the TMDB key some plugins need.
+//! Settings screen: theme, addons, plugin repositories and the scrapers in
+//! them, and the TMDB key some plugins need.
+//!
+//! Feedback follows Material 3: errors stay next to the field they belong to,
+//! confirmations are a brief snackbar, and removals can be undone from it.
 
+use crate::addons::Addon;
+use crate::plugins::Repo;
 use crate::{AddonItem, RepoItem, ScraperItem, addons, plugins, store, with_ui};
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+/// A removal that can still be undone from the snackbar.
+enum Removed {
+    Addon(usize, Addon),
+    Repo(usize, Repo),
+}
+
+thread_local! {
+    static UNDO: RefCell<Option<Removed>> = const { RefCell::new(None) };
+    /// Page to return to when leaving Settings.
+    static RETURN_PAGE: Cell<i32> = const { Cell::new(0) };
+    /// Whether sources changed while Settings was open.
+    static CHANGED: Cell<bool> = const { Cell::new(false) };
+}
+
 pub fn install(ui: &crate::AppWindow) {
-    ui.on_open_settings(|| {
-        refresh();
-        with_ui(|ui| {
-            ui.set_settings_status("".into());
-            ui.set_tmdb_key(store::get().tmdb_api_key.as_str().into());
-            ui.set_page(3);
-        });
+    ui.set_theme_mode(store::get().theme_mode.clamp(0, 2));
+    ui.on_open_settings(open);
+    ui.global::<crate::Home>().on_open_settings(open);
+    ui.on_set_theme_mode(|mode| {
+        store::update(|s| s.theme_mode = mode);
+        with_ui(|ui| ui.set_theme_mode(mode));
     });
     ui.on_install_addon(|url| install_addon(url.to_string()));
     ui.on_remove_addon(|idx| {
-        let name = store::update(|s| {
+        let removed = store::update(|s| {
             let i = idx as usize;
-            (i < s.addons.len()).then(|| s.addons.remove(i).name())
+            (i < s.addons.len()).then(|| (i, s.addons.remove(i)))
         });
-        if let Some(name) = name {
-            status(format!("Addon {name} bol odstránený."), false);
+        if let Some((i, addon)) = removed {
+            let name = addon.name();
+            set_undo(Removed::Addon(i, addon));
+            snack(format!("Addon {name} bol odstránený."), "Späť");
+            changed();
         }
         refresh();
     });
@@ -36,11 +58,14 @@ pub fn install(ui: &crate::AppWindow) {
     ui.on_remove_repo(|idx| {
         let removed = store::update(|s| {
             let i = idx as usize;
-            (i < s.plugin_repos.len()).then(|| s.plugin_repos.remove(i))
+            (i < s.plugin_repos.len()).then(|| (i, s.plugin_repos.remove(i)))
         });
-        if let Some(repo) = removed {
-            plugins::remove_code(&repo);
-            status(format!("Repozitár {} bol odstránený.", repo.name), false);
+        if let Some((i, repo)) = removed {
+            // The plugin code stays on disk until the undo window closes.
+            let name = repo.name.clone();
+            set_undo(Removed::Repo(i, repo));
+            snack(format!("Repozitár {name} bol odstránený."), "Späť");
+            changed();
         }
         refresh();
     });
@@ -50,22 +75,71 @@ pub fn install(ui: &crate::AppWindow) {
                 sc.enabled = enabled;
             }
         });
+        changed();
     });
     ui.on_save_tmdb_key(|key| {
         store::update(|s| s.tmdb_api_key = key.trim().to_string());
-        status("TMDB kľúč bol uložený.".into(), false);
+        snack("TMDB kľúč bol uložený.".into(), "");
+        changed();
     });
+    ui.on_snack_action_clicked(undo);
+    ui.on_snack_closed(finalize);
 }
 
-fn status(text: String, error: bool) {
+/// Opens Settings, remembering where to go back to.
+pub fn open() {
+    let page = crate::with_page();
+    if page != 3 {
+        RETURN_PAGE.with(|r| r.set(page));
+        CHANGED.with(|c| c.set(false));
+    }
+    refresh();
     with_ui(|ui| {
-        ui.set_settings_status(text.into());
-        ui.set_settings_error(error);
+        ui.set_addon_error("".into());
+        ui.set_repo_error("".into());
+        ui.set_tmdb_key(store::get().tmdb_api_key.as_str().into());
+        ui.set_page(3);
     });
 }
 
-fn busy(on: bool) {
-    with_ui(|ui| ui.set_settings_busy(on));
+/// Page to return to from Settings, and whether sources changed meanwhile.
+pub fn leave() -> (i32, bool) {
+    (RETURN_PAGE.with(Cell::get), CHANGED.with(|c| c.replace(false)))
+}
+
+fn changed() {
+    CHANGED.with(|c| c.set(true));
+}
+
+/// Shows a snackbar; an empty action means none.
+pub fn snack(text: String, action: &str) {
+    with_ui(|ui| {
+        ui.set_snack_text(text.into());
+        ui.set_snack_action(action.into());
+        ui.set_snack_serial(ui.get_snack_serial().wrapping_add(1));
+    });
+}
+
+fn set_undo(removed: Removed) {
+    finalize();
+    UNDO.with(|u| *u.borrow_mut() = Some(removed));
+}
+
+fn undo() {
+    let Some(removed) = UNDO.with(|u| u.borrow_mut().take()) else { return };
+    store::update(|s| match removed {
+        Removed::Addon(i, addon) => s.addons.insert(i.min(s.addons.len()), addon),
+        Removed::Repo(i, repo) => s.plugin_repos.insert(i.min(s.plugin_repos.len()), repo),
+    });
+    changed();
+    refresh();
+}
+
+/// Makes the last removal permanent (deletes a removed repository's code).
+pub fn finalize() {
+    if let Some(Removed::Repo(_, repo)) = UNDO.with(|u| u.borrow_mut().take()) {
+        plugins::remove_code(&repo);
+    }
 }
 
 pub fn refresh() {
@@ -132,12 +206,14 @@ fn install_addon(input: String) {
     if input.trim().is_empty() {
         return;
     }
-    busy(true);
-    status("Inštalujem addon…".into(), false);
+    with_ui(|ui| {
+        ui.set_addon_busy(true);
+        ui.set_addon_error("".into());
+    });
     std::thread::spawn(move || {
         let result = addons::install(&input);
         let _ = slint::invoke_from_event_loop(move || {
-            busy(false);
+            with_ui(|ui| ui.set_addon_busy(false));
             match result {
                 Ok(addon) => {
                     let name = addon.name();
@@ -146,10 +222,13 @@ fn install_addon(input: String) {
                         None => s.addons.push(addon),
                     });
                     with_ui(|ui| ui.set_addon_input("".into()));
-                    status(format!("Addon {name} je nainštalovaný."), false);
+                    snack(format!("Addon {name} je nainštalovaný."), "");
+                    changed();
                     refresh();
                 }
-                Err(e) => status(format!("Addon sa nepodarilo nainštalovať: {e}"), true),
+                Err(e) => with_ui(|ui| {
+                    ui.set_addon_error(format!("Addon sa nepodarilo nainštalovať: {e}. Skontroluj URL a pripojenie.").into())
+                }),
             }
         });
     });
@@ -159,13 +238,15 @@ fn add_repo(input: String, replace: Option<usize>) {
     if input.trim().is_empty() {
         return;
     }
-    busy(true);
-    status(if replace.is_some() { "Obnovujem repozitár…" } else { "Sťahujem repozitár a pluginy…" }.into(), false);
+    with_ui(|ui| {
+        ui.set_repo_busy(true);
+        ui.set_repo_error("".into());
+    });
     let previous = replace.and_then(|i| store::get().plugin_repos.get(i).cloned());
     std::thread::spawn(move || {
         let result = plugins::fetch_repo(&input, previous.as_ref());
         let _ = slint::invoke_from_event_loop(move || {
-            busy(false);
+            with_ui(|ui| ui.set_repo_busy(false));
             match result {
                 Ok(repo) => {
                     let msg = format!("Repozitár {}: {} pluginov pripravených.", repo.name, repo.scrapers.len());
@@ -173,11 +254,17 @@ fn add_repo(input: String, replace: Option<usize>) {
                         Some(i) => s.plugin_repos[i] = repo,
                         None => s.plugin_repos.push(repo),
                     });
-                    with_ui(|ui| ui.set_repo_input("".into()));
-                    status(msg, false);
+                    if replace.is_none() {
+                        with_ui(|ui| ui.set_repo_input("".into()));
+                    }
+                    snack(msg, "");
+                    changed();
                     refresh();
                 }
-                Err(e) => status(format!("Repozitár sa nepodarilo pridať: {e}"), true),
+                Err(e) => {
+                    let what = if replace.is_some() { "obnoviť" } else { "pridať" };
+                    with_ui(|ui| ui.set_repo_error(format!("Repozitár sa nepodarilo {what}: {e}").into()));
+                }
             }
         });
     });

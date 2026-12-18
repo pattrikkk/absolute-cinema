@@ -49,5 +49,5 @@ strip = true
 opt-level = 2
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation", "Win32_Media", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation", "Win32_Media", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
 

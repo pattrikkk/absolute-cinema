@@ -197,8 +197,9 @@ fn cap(s: &str) -> String {
 /// Shows a tab ("home", "movie", "series") or search results.
 pub fn show(tab: &str, search: &str) {
     let tab = if search.trim().is_empty() { tab.to_string() } else { "search".to_string() };
-    let defs = row_defs(&tab, search.trim());
+    let defs = if tab == "search" && search.trim().is_empty() { vec![] } else { row_defs(&tab, search.trim()) };
     let header = match tab.as_str() {
+        "search" if search.trim().is_empty() => Some(String::new()),
         "search" => Some(format!("Výsledky pre „{}“", search.trim())),
         _ if defs.is_empty() => Some("Žiadne katalógy".to_string()),
         _ => None,
@@ -245,7 +246,7 @@ pub fn show(tab: &str, search: &str) {
     });
     loader().clear();
     with_ui(|ui| {
-        ui.set_tab(if tab == "search" { "".into() } else { tab.as_str().into() });
+        ui.set_tab(tab.as_str().into());
         ui.set_page(0);
         ui.invoke_scroll_top();
         let home = ui.global::<Home>();
@@ -257,6 +258,8 @@ pub fn show(tab: &str, search: &str) {
         home.set_header(header.clone().unwrap_or_default().into());
         home.set_status(if header.is_some() && tab != "search" {
             "Nainštaluj addon s katalógom v Nastaveniach.".into()
+        } else if tab == "search" && search.trim().is_empty() {
+            "Zadaj názov filmu alebo seriálu a stlač Enter.".into()
         } else if tab == "search" {
             "Hľadám…".into()
         } else {
