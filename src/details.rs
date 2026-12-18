@@ -21,6 +21,10 @@ struct DetailState {
     season_episodes: Vec<Episode>,
     selected: Option<usize>,
     streams: Vec<Stream>,
+    /// Quality bucket of each stream (see stream_info::QUALITIES).
+    buckets: Vec<usize>,
+    /// Shown quality filter: 0 = all, else a bucket.
+    filter: usize,
     streams_model: Rc<VecModel<StreamItem>>,
     episodes_model: Rc<VecModel<EpisodeItem>>,
     cancel: Option<Arc<AtomicBool>>,
@@ -46,6 +50,21 @@ pub fn install(ui: &crate::AppWindow) {
         ui.set_episodes(ModelRc::from(d.episodes_model.clone()));
     });
     ui.on_select_season(|n| select_season(n.max(0) as u32));
+    ui.on_filter_streams(|f| {
+        DETAIL.with(|d| {
+            let mut d = d.borrow_mut();
+            d.filter = f.clamp(0, 4) as usize;
+            let items: Vec<StreamItem> = d
+                .streams
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| d.filter == 0 || d.buckets[*i] == d.filter)
+                .map(|(i, s)| stream_item(i, s))
+                .collect();
+            d.streams_model.set_vec(items);
+        });
+        update_counts();
+    });
     ui.on_select_episode(|i| select_episode(i.max(0) as usize));
     ui.on_play_stream(|i| {
         let picked = DETAIL.with(|d| {
@@ -99,6 +118,8 @@ pub fn open(meta: Meta, poster: Option<slint::Image>) {
         d.season_episodes.clear();
         d.selected = None;
         d.streams.clear();
+        d.buckets.clear();
+        d.filter = 0;
         d.streams_model.set_vec(vec![]);
         d.episodes_model.set_vec(vec![]);
         d.seasons.clear();
@@ -242,6 +263,37 @@ fn select_season(season: u32) {
         ui.set_season_index(index as i32);
     });
     DETAIL.with(|d| d.borrow().episodes_model.set_vec(items));
+    request_thumbnails();
+}
+
+/// Episode stills for the shown season, decoded and scaled off the UI thread.
+/// Requested last-first, so the loader (newest first) starts at the top.
+fn request_thumbnails() {
+    let (season, generation, urls) = DETAIL.with(|d| {
+        let d = d.borrow();
+        let urls: Vec<String> = d.season_episodes.iter().map(|e| e.thumbnail.clone()).collect();
+        (d.season, d.generation, urls)
+    });
+    for (i, url) in urls.into_iter().enumerate().rev() {
+        if url.is_empty() {
+            continue;
+        }
+        let key = crate::image_key(crate::IMG_EPISODE, season, i as u32);
+        loader().request(images::Job { key, url, width: 320, height: 180, generation });
+    }
+}
+
+pub fn on_episode_image(season: u32, idx: usize, generation: u64, image: slint::Image) {
+    DETAIL.with(|d| {
+        let d = d.borrow();
+        if d.generation != generation || d.season != season {
+            return;
+        }
+        if let Some(mut item) = slint::Model::row_data(&*d.episodes_model, idx) {
+            item.thumb = image;
+            slint::Model::set_row_data(&*d.episodes_model, idx, item);
+        }
+    });
 }
 
 fn episode_items(d: &DetailState) -> Vec<EpisodeItem> {
@@ -255,6 +307,7 @@ fn episode_items(d: &DetailState) -> Vec<EpisodeItem> {
             desc: e.overview.as_str().into(),
             released: e.released.as_str().into(),
             selected: d.selected == Some(i),
+            thumb: slint::Image::default(),
         })
         .collect()
 }
@@ -309,6 +362,8 @@ fn start_search(target: Target) {
         d.cancel = Some(cancel.clone());
         d.last_target = Some(target.clone());
         d.streams.clear();
+        d.buckets.clear();
+        d.filter = 0;
         d.streams_model.set_vec(vec![]);
         d.total = 0;
         d.answered = 0;
@@ -340,16 +395,14 @@ fn on_source(search_generation: u64, ev: Event) {
             Event::Found { streams, unsupported, .. } => {
                 d.unsupported += unsupported;
                 let start = d.streams.len();
-                let items: Vec<StreamItem> = streams
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| StreamItem {
-                        idx: (start + i) as i32,
-                        source: s.source.as_str().into(),
-                        title: s.title.as_str().into(),
-                        detail: s.detail.as_str().into(),
-                    })
-                    .collect();
+                let mut items = Vec::new();
+                for (i, s) in streams.iter().enumerate() {
+                    let bucket = crate::stream_info::parse(&s.title, &s.detail).bucket;
+                    d.buckets.push(bucket);
+                    if d.filter == 0 || d.filter == bucket {
+                        items.push(stream_item(start + i, s));
+                    }
+                }
                 d.streams.extend(streams);
                 Some(items)
             }
@@ -371,7 +424,37 @@ fn on_source(search_generation: u64, ev: Event) {
     }
 }
 
+fn stream_item(idx: usize, s: &Stream) -> StreamItem {
+    let info = crate::stream_info::parse(&s.title, &s.detail);
+    StreamItem {
+        idx: idx as i32,
+        source: s.source.as_str().into(),
+        title: s.title.as_str().into(),
+        detail: s.detail.as_str().into(),
+        quality: info.quality.into(),
+        tags: info.tags.into(),
+        size: info.size.into(),
+    }
+}
+
+/// Filter chip counts: all, then each quality bucket.
+fn update_counts() {
+    let (counts, filter) = DETAIL.with(|d| {
+        let d = d.borrow();
+        let mut c = vec![d.streams.len() as i32, 0, 0, 0, 0];
+        for b in &d.buckets {
+            c[*b] += 1;
+        }
+        (c, d.filter as i32)
+    });
+    with_ui(|ui| {
+        ui.set_stream_counts(ModelRc::new(VecModel::from(counts)));
+        ui.set_streams_filter(filter);
+    });
+}
+
 fn update_status() {
+    update_counts();
     let (text, busy, none) = DETAIL.with(|d| {
         let d = d.borrow();
         let found = d.streams.len();

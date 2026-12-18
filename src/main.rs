@@ -8,11 +8,14 @@ mod images;
 mod mpv;
 mod perf;
 mod plugins;
+mod preview;
 mod settings_page;
 mod sources;
 #[cfg(test)]
 mod sources_test;
 mod store;
+mod stream_info;
+mod tracks;
 mod video;
 
 use slint::ComponentHandle;
@@ -33,6 +36,7 @@ pub const IMG_CARD: u64 = 1;
 pub const IMG_HERO: u64 = 2;
 pub const IMG_DETAIL_BACKDROP: u64 = 3;
 pub const IMG_DETAIL_POSTER: u64 = 4;
+pub const IMG_EPISODE: u64 = 5;
 
 pub fn image_key(kind: u64, a: u32, b: u32) -> u64 {
     (kind << 56) | ((a as u64 & 0x0fff_ffff) << 28) | (b as u64 & 0x0fff_ffff)
@@ -98,9 +102,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         windows_sys::Win32::Media::timeBeginPeriod(1);
     }
     // femtovg on OpenGL: mpv renders into the same GL back buffer.
+    // ACINEMA_NO_ACTIVATE=1 opens the window without taking keyboard focus,
+    // so automated test runs don't steal the keyboard from other apps.
+    let no_activate = std::env::var_os("ACINEMA_NO_ACTIVATE").is_some();
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("femtovg".into())
+        // Test runs also open off-screen, out of the user's way (screenshots
+        // of the window still work).
+        .with_winit_window_attributes_hook(move |a| {
+            if no_activate {
+                a.with_active(false).with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(-6000, 200))
+            } else {
+                a
+            }
+        })
         .select()?;
 
     mark(started, "backend selected");
@@ -148,10 +164,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // opens that screen; ACINEMA_START=play:<url> plays a URL straight away.
     if let Ok(start) = std::env::var("ACINEMA_START") {
         slint::Timer::single_shot(Duration::from_secs(3), move || match start.as_str() {
-            url if url.starts_with("play:") => play(
-                addons::Stream { url: url["play:".len()..].into(), ..Default::default() },
-                "Test prehrávania".into(),
-            ),
+            url if url.starts_with("play:") => {
+                play(addons::Stream { url: url["play:".len()..].into(), ..Default::default() }, "Test prehrávania".into());
+                // Test aid: ACINEMA_PREVIEW_AT=30,120,300 asks for seek previews
+                // as if the pointer moved over those times.
+                if let Ok(times) = std::env::var("ACINEMA_PREVIEW_AT") {
+                    let times: Vec<f64> = times.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+                    for (i, t) in times.into_iter().enumerate() {
+                        slint::Timer::single_shot(Duration::from_secs(5 + 3 * i as u64), move || {
+                            eprintln!("[preview] request {t}s");
+                            preview::request(t);
+                        });
+                    }
+                }
+            }
             "settings" => with_ui(|ui| ui.invoke_open_settings()),
             "scrolled" => with_ui(|ui| ui.invoke_scroll_by(700.0)),
             "search" => with_ui(|ui| ui.invoke_select_tab("search".into())),
@@ -319,6 +345,24 @@ fn wire_callbacks(ui: &AppWindow) {
         }
         show_controls();
     });
+    ui.on_cycle_audio(|| {
+        if let Some(p) = ready_player() {
+            let _ = p.command(&["cycle", "audio"]);
+        }
+        show_controls();
+    });
+    ui.on_select_audio(|id| {
+        if let Some(p) = ready_player() {
+            p.set_property("aid", &id.to_string());
+        }
+        show_controls();
+    });
+    ui.on_select_sub(|id| {
+        if let Some(p) = ready_player() {
+            p.set_property("sid", &if id == 0 { "no".to_string() } else { id.to_string() });
+        }
+        show_controls();
+    });
     ui.on_volume_step(|d| {
         let v = STATE.with(|s| s.borrow().volume) + d as f64;
         set_volume(v);
@@ -336,6 +380,21 @@ fn wire_callbacks(ui: &AppWindow) {
         }
     });
     ui.on_player_back(player_back);
+    preview::install(|t, pixels| {
+        // Test aid: ACINEMA_PREVIEW_DUMP=<dir> saves each preview frame as PNG.
+        if let Some(dir) = std::env::var_os("ACINEMA_PREVIEW_DUMP") {
+            let path = std::path::Path::new(&dir).join(format!("preview_{t:.0}.png"));
+            let _ = image::save_buffer(&path, pixels.as_bytes(), pixels.width(), pixels.height(), image::ExtendedColorType::Rgb8);
+            eprintln!("[preview] frame {t:.1}s -> {}", path.display());
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            with_ui(|ui| {
+                ui.set_seek_preview(slint::Image::from_rgb8(pixels));
+                ui.set_seek_preview_time(t as f32);
+            });
+        });
+    });
+    ui.on_seek_hover(|t| preview::request(t as f64));
     ui.on_activity(show_controls);
 }
 
@@ -348,6 +407,7 @@ fn on_image(job: images::Job, pixels: images::Pixels) {
         IMG_CARD => home::on_card_image(a, b, job.generation, image),
         IMG_HERO => home::on_hero_image(job.generation, image),
         IMG_DETAIL_BACKDROP | IMG_DETAIL_POSTER => details::on_image(kind, job.generation, image),
+        IMG_EPISODE => details::on_episode_image(a, b as usize, job.generation, image),
         _ => {}
     }
 }
@@ -390,6 +450,17 @@ pub fn play(stream: addons::Stream, title: String) {
             p.set_property("user-agent", &ua);
             p.set_property("referrer", &referrer);
             p.set_property("pause", "no");
+            let headers: Vec<String> = stream
+                .headers
+                .iter()
+                .filter(|(k, _)| !matches!(k.to_ascii_lowercase().as_str(), "user-agent" | "referer" | "referrer"))
+                .map(|(k, v)| format!("{k}: {v}"))
+                .collect();
+            let source = preview::Source { url: stream.url.clone(), user_agent: ua.clone(), referrer: referrer.clone(), headers };
+            let _ = slint::invoke_from_event_loop(move || {
+                preview::set_source(source);
+                with_ui(|ui| ui.set_seek_preview(slint::Image::default()));
+            });
             p.command(&["loadfile", &stream.url, "replace"])
         });
         if let Err(e) = result {
@@ -410,11 +481,13 @@ fn player_back() {
     if let Some(p) = ready_player() {
         let _ = p.command(&["stop"]);
     }
+    preview::stop();
     set_fullscreen(false);
     HIDE_TIMER.with(|t| t.stop());
     let back = STATE.with(|s| s.borrow().player_return);
     with_ui(|ui| {
         ui.set_controls_visible(true);
+        ui.set_tracks_open(false);
         ui.set_page(back);
     });
 }
@@ -500,7 +573,29 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             with_ui(|ui| ui.set_speed_text(speed_text(v).into()));
         }
         SubId(id) => with_ui(|ui| ui.set_subs_on(id != "no" && id != "false")),
-        SubCount(n) => with_ui(|ui| ui.set_subs_count(n as i32)),
+        Tracks(t) => with_ui(|ui| {
+            let rows = |v: &[tracks::Track]| {
+                let items: Vec<TrackItem> = v
+                    .iter()
+                    .map(|t| TrackItem {
+                        id: t.id as i32,
+                        label: t.label.as_str().into(),
+                        detail: t.detail.as_str().into(),
+                        selected: t.selected,
+                    })
+                    .collect();
+                slint::ModelRc::new(slint::VecModel::from(items))
+            };
+            ui.set_subs_count(t.sub_count as i32);
+            // Test aid: ACINEMA_OPEN_TRACKS=1 opens the track menu once tracks are known.
+            if std::env::var_os("ACINEMA_OPEN_TRACKS").is_some() && !t.subs.is_empty() && t.sub_count > 0 {
+                ui.set_tracks_open(true);
+                ui.set_controls_visible(true);
+            }
+            ui.set_audio_tracks(rows(&t.audio));
+            ui.set_sub_tracks(rows(&t.subs));
+        }),
+        CacheBytes(b) => perf::set_cache(b),
         HwDec(name) => perf::set_hwdec(name),
         Dropped(n) => perf::set_dropped(n),
         Loading => with_ui(|ui| {
@@ -603,13 +698,5 @@ mod player_text_test {
         assert_eq!(super::speed_text(1.25), "1,25×");
         assert_eq!(super::speed_text(1.5), "1,5×");
         assert_eq!(super::speed_text(0.75), "0,75×");
-    }
-
-    #[test]
-    fn counts_only_subtitle_tracks() {
-        let json = r#"[{"id":1,"type":"video"},{"id":1,"type":"audio"},{"id":1,"type":"sub"},{"id":2,"type":"sub"}]"#;
-        assert_eq!(crate::mpv::count_subs(json), 2);
-        assert_eq!(crate::mpv::count_subs("[]"), 0);
-        assert_eq!(crate::mpv::count_subs("garbage"), 0);
     }
 }

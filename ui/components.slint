@@ -5,7 +5,8 @@
 // accessible role and name. Pointer clicks do not move keyboard focus, so the
 // focus indicator only appears while navigating with the keyboard.
 
-import { Theme, Media, State, Type, Shape, Motion, Easing, Icons } from "tokens.slint";
+import { Theme, Media, State, Type, Shape, Motion, Easing } from "tokens.slint";
+import { Icons } from "icons.slint";
 
 // Keyboard focus indicator: 3px outline, 2px outside the component.
 export component FocusRing inherits Rectangle {
@@ -22,6 +23,8 @@ export component FocusRing inherits Rectangle {
     }
 }
 
+// Material Symbols icon (filled outline from icons.slint). `filled` is kept
+// for callers; filled variants are separate tokens (e.g. Icons.home-fill).
 export component Icon inherits Path {
     in property <string> icon;
     in property <color> color: Theme.on-surface;
@@ -29,13 +32,13 @@ export component Icon inherits Path {
     in property <length> size: 24px;
     width: size;
     height: size;
-    viewbox-width: 24;
-    viewbox-height: 24;
+    viewbox-x: 0;
+    viewbox-y: -960;
+    viewbox-width: 960;
+    viewbox-height: 960;
     commands: root.icon;
-    fill: root.filled ? root.color : transparent;
-    stroke: root.filled ? transparent : root.color;
-    stroke-width: root.filled ? 0px : 2px;
-    stroke-line-cap: round;
+    fill: root.color;
+    stroke: transparent;
     accessible-role: none;
 }
 
@@ -903,6 +906,8 @@ export component SearchBar inherits Rectangle {
 // default spatial spring; the selection indicator stretches out from the icon.
 export component RailItem inherits Rectangle {
     in property <string> icon;
+    // Filled variant shown while selected (M3 navigation).
+    in property <string> icon-selected;
     in property <string> text;
     in property <bool> selected;
     in property <bool> expanded;
@@ -939,7 +944,7 @@ export component RailItem inherits Rectangle {
         Icon {
             x: root.expanded ? 16px : (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            icon: root.icon;
+            icon: root.selected && root.icon-selected != "" ? root.icon-selected : root.icon;
             color: root.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
         }
         Text {

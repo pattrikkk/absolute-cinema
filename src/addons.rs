@@ -242,6 +242,8 @@ pub struct Episode {
     pub title: String,
     pub overview: String,
     pub released: String,
+    /// Still image of the episode (Cinemeta: `thumbnail`).
+    pub thumbnail: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -274,6 +276,7 @@ pub fn detail(addons: &[Addon], kind: &str, id: &str) -> Result<Detail, String> 
                             title: Some(text(v, "name")).filter(|s| !s.is_empty()).unwrap_or_else(|| text(v, "title")),
                             overview: Some(text(v, "overview")).filter(|s| !s.is_empty()).unwrap_or_else(|| text(v, "description")),
                             released: text(v, "released").chars().take(10).collect(),
+                            thumbnail: text(v, "thumbnail"),
                         })
                     })
                     .collect();

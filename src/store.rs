@@ -23,6 +23,10 @@ pub struct Settings {
 }
 
 pub fn data_dir() -> PathBuf {
+    // ACINEMA_DATA_DIR: a separate profile, so test runs never touch the user's.
+    if let Some(dir) = std::env::var_os("ACINEMA_DATA_DIR") {
+        return PathBuf::from(dir);
+    }
     let base = std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
         .map(PathBuf::from)
@@ -34,15 +38,13 @@ fn path() -> PathBuf {
     data_dir().join("settings.json")
 }
 
+fn read_file() -> Option<Settings> {
+    std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok())
+}
+
 fn cell() -> &'static Mutex<Settings> {
     static CELL: OnceLock<Mutex<Settings>> = OnceLock::new();
-    CELL.get_or_init(|| {
-        let settings = std::fs::read_to_string(path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        Mutex::new(settings)
-    })
+    CELL.get_or_init(|| Mutex::new(read_file().unwrap_or_default()))
 }
 
 pub fn get() -> MutexGuard<'static, Settings> {
@@ -54,8 +56,14 @@ pub fn snapshot() -> Settings {
 }
 
 /// Changes the settings and writes them to disk atomically.
+///
+/// The file is read again first: another running window may have changed it,
+/// and writing this process's older copy would undo that (e.g. drop an addon).
 pub fn update<R>(f: impl FnOnce(&mut Settings) -> R) -> R {
     let mut s = get();
+    if let Some(on_disk) = read_file() {
+        *s = on_disk;
+    }
     let r = f(&mut s);
     let _ = std::fs::create_dir_all(data_dir());
     if let Ok(json) = serde_json::to_string_pretty(&*s) {

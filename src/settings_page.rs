@@ -40,10 +40,16 @@ pub fn install(ui: &crate::AppWindow) {
         with_ui(|ui| ui.set_theme_mode(mode));
     });
     ui.on_install_addon(|url| install_addon(url.to_string()));
+    // Lists on screen come from this window's copy of the settings; match by
+    // URL, since update() re-reads the file and another window may have
+    // reordered it.
     ui.on_remove_addon(|idx| {
-        let removed = store::update(|s| {
-            let i = idx as usize;
-            (i < s.addons.len()).then(|| (i, s.addons.remove(i)))
+        let url = store::get().addons.get(idx as usize).map(|a| a.url.clone());
+        let removed = url.and_then(|url| {
+            store::update(|s| {
+                let i = s.addons.iter().position(|a| a.url == url)?;
+                Some((i, s.addons.remove(i)))
+            })
         });
         if let Some((i, addon)) = removed {
             let name = addon.name();
@@ -61,9 +67,12 @@ pub fn install(ui: &crate::AppWindow) {
         }
     });
     ui.on_remove_repo(|idx| {
-        let removed = store::update(|s| {
-            let i = idx as usize;
-            (i < s.plugin_repos.len()).then(|| (i, s.plugin_repos.remove(i)))
+        let url = store::get().plugin_repos.get(idx as usize).map(|r| r.url.clone());
+        let removed = url.and_then(|url| {
+            store::update(|s| {
+                let i = s.plugin_repos.iter().position(|r| r.url == url)?;
+                Some((i, s.plugin_repos.remove(i)))
+            })
         });
         if let Some((i, repo)) = removed {
             // The plugin code stays on disk until the undo window closes.
@@ -75,8 +84,10 @@ pub fn install(ui: &crate::AppWindow) {
         refresh();
     });
     ui.on_toggle_scraper(|repo, idx, enabled| {
+        let url = store::get().plugin_repos.get(repo as usize).map(|r| r.url.clone());
         store::update(|s| {
-            if let Some(sc) = s.plugin_repos.get_mut(repo as usize).and_then(|r| r.scrapers.get_mut(idx as usize)) {
+            let r = s.plugin_repos.iter_mut().find(|r| Some(&r.url) == url.as_ref());
+            if let Some(sc) = r.and_then(|r| r.scrapers.get_mut(idx as usize)) {
                 sc.enabled = enabled;
             }
         });

@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Audio and subtitle track menu shown above the player's right control pill.
+// M3 Expressive menu: one surface, a column per track type, the selected item
+// drawn as a filled pill with a check (shape and colour change on selection).
+import { Media, State, Type, Shape, Motion, Easing } from "tokens.slint";
+import { Icons } from "icons.slint";
+import { Icon } from "components.slint";
+
+export struct TrackItem {
+    id: int,
+    label: string,
+    detail: string,
+    selected: bool,
+}
+
+component TrackRow inherits Rectangle {
+    in property <TrackItem> data;
+    callback clicked;
+    out property <bool> hovered: ta.has-hover;
+    height: 56px;
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.data.label;
+    accessible-description: root.data.detail;
+    accessible-item-selected: root.data.selected;
+    accessible-action-default => { root.clicked(); }
+
+    bg := Rectangle {
+        border-radius: root.data.selected ? self.height / 2 : (ta.pressed ? Shape.medium : Shape.small);
+        animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+        background: root.data.selected ? Media.primary-container
+            : Media.on-surface.with-alpha(ta.pressed ? State.pressed : ta.has-hover ? State.hover : 0);
+        animate background { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            width: 24px;
+            if root.data.selected : Icon {
+                icon: Icons.check;
+                size: 20px;
+                color: Media.on-primary-container;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Text {
+                text: root.data.label;
+                color: root.data.selected ? Media.on-primary-container : Media.on-surface;
+                font-size: Type.body-large;
+                font-weight: root.data.selected ? Type.medium : Type.regular;
+                overflow: elide;
+            }
+            if root.data.detail != "" : Text {
+                text: root.data.detail;
+                color: root.data.selected ? Media.on-primary-container : Media.on-surface-variant;
+                font-size: Type.body-small;
+                overflow: elide;
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TrackColumn inherits VerticalLayout {
+    in property <string> title;
+    in property <[TrackItem]> items;
+    callback picked(int);
+    out property <bool> hovered;
+    spacing: 2px;
+    width: 280px;
+    accessible-role: AccessibleRole.list;
+    accessible-label: root.title;
+    HorizontalLayout {
+        padding-left: 12px;
+        height: 36px;
+        Text {
+            text: root.title;
+            color: Media.on-surface-variant;
+            font-size: Type.title-small;
+            font-weight: Type.medium;
+            vertical-alignment: center;
+        }
+    }
+    for t in root.items : TrackRow {
+        data: t;
+        clicked => { root.picked(t.id); }
+    }
+}
+
+export component TrackMenu inherits Rectangle {
+    in property <bool> open;
+    in property <[TrackItem]> audio;
+    in property <[TrackItem]> subs;
+    callback pick-audio(int);
+    callback pick-sub(int);
+    out property <bool> hovered: ta.has-hover;
+    // An audio column appears only when there is something to choose.
+    property <bool> show-audio: root.audio.length > 1;
+    property <int> rows: max(root.show-audio ? root.audio.length : 0, root.subs.length);
+    width: (root.show-audio ? 2 : 1) * 280px + (root.show-audio ? 8px : 0) + 16px;
+    height: min(36px + root.rows * 58px + 16px, 560px);
+    border-radius: Shape.extra-large;
+    background: Media.container;
+    clip: true;
+    // Spring in: slide up and fade.
+    opacity: root.open ? 1 : 0;
+    visible: self.opacity > 0.01;
+    animate opacity { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: "Zvuk a titulky";
+
+    ta := TouchArea { }
+    Flickable {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 16px;
+        content-height: cols.preferred-height;
+        cols := HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if root.show-audio : TrackColumn {
+                title: "Zvuk";
+                items: root.audio;
+                picked(id) => { root.pick-audio(id); }
+            }
+            TrackColumn {
+                title: "Titulky";
+                items: root.subs;
+                picked(id) => { root.pick-sub(id); }
+            }
+        }
+    }
+}

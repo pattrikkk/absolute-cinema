@@ -16,6 +16,15 @@ pub fn set_hwdec(name: String) {
     PLAYBACK.with(|p| p.borrow_mut().0 = name);
 }
 
+thread_local! {
+    static CACHE_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes currently held in mpv's demuxer cache.
+pub fn set_cache(bytes: u64) {
+    CACHE_BYTES.with(|c| c.set(bytes));
+}
+
 pub fn set_dropped(n: i64) {
     PLAYBACK.with(|p| p.borrow_mut().1 = n);
 }
@@ -92,6 +101,8 @@ impl Stats {
         if !hwdec.is_empty() || dropped > 0 {
             let hw = if hwdec.is_empty() { "sw" } else { hwdec.as_str() };
             text.push_str(&format!("\nhwdec {hw}   zahodené snímky {dropped}"));
+            let cache = CACHE_BYTES.with(|c| c.get());
+            text.push_str(&format!("   cache {} MB", cache / (1024 * 1024)));
         }
         self.window_start = now;
         self.frames = 0;

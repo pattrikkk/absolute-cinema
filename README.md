@@ -72,17 +72,31 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
   - **Prehrávač:** pod tenkým posuvníkom sú ovládacie prvky v pilulkách. Vľavo je široké
     svetlé play/pause tlačidlo (pri pauze okrúhle, pri prehrávaní hranatejšie, mení sa aj
     ikona a názov), ±10 s a čas. Vpravo je zvuk (posuvník hlasitosti sa vysunie pri prejdení
-    myšou), titulky, rýchlosť a celá obrazovka.
+    myšou), menu zvuku a titulkov, rýchlosť a celá obrazovka.
+  - **Menu zvuku a titulkov:** nad pravou pilulkou, stĺpec „Zvuk“ (len ak má video viac
+    stôp, napr. dabing) a „Titulky“ s jazykom, názvom, kodekom a kanálmi. Vybraná stopa je
+    plná pilulka s fajkou.
+  - **Náhľad na posuvníku:** pri prechode myšou ukáže snímku z daného času (zaoblená karta
+    nad časom).
+  - **Zdroje:** karty s veľkým odznakom kvality (4K / 1080p / 720p), štítkami (DV, HDR10+,
+    HEVC, Atmos, 7.1…), veľkosťou a skráteným popisom addonu; filtrovacie čipy podľa
+    kvality s počtami.
+  - **Epizódy:** náhľad epizódy s číslom; vybraná epizóda má zaoblenejší náhľad a tlačidlo
+    prehrať.
   - **Prechody a načítavanie:** prechod na detail s pružinovým pohybom a morfujúci
     `LoadingIndicator` pri čakaní bez obsahu.
-- **Kde je pokojné:** nastavenia, zoznamy epizód a zdrojov, polia a snackbar. Zostávajú pri
+- **Kde je pokojné:** nastavenia, polia a snackbar. Zostávajú pri
   štandardnom M3 a krátkych prechodoch, ako odporúča Expressive „intensity budget“.
 - **Pohyb:** pružinové krivky z M3 Expressive motion scheme (`spatial-*` pre polohu, veľkosť
   a tvar, `effects-*` pre farbu a priehľadnosť). Ak sú vo Windows vypnuté animačné efekty,
   všetky prechody sú okamžité a indikátor načítavania sa iba pomaly otáča.
 - **Klávesnica:** Tab prechádza ovládacie prvky (fokus sa ukáže len pri klávesnici), šípky
   posúvajú v radoch a záložkách sérií, Enter/medzerník aktivuje, PageUp/PageDown posúva stránku.
-- **Odchýlky od špecifikácie:** písmo je systémové (Segoe UI), nie Roboto Flex. Komponenty
+- **Písmo a ikony:** Google Sans Flex (variabilné, SIL OFL 1.1, `ui/fonts/`) je vložené
+  do aplikácie. Ikony sú Material Symbols Rounded (Apache-2.0, `ui/icons-src/`), z ktorých
+  `tools/gen_icons.py` generuje `ui/icons.slint`; vybrané položky navigácie majú vyplnenú
+  variantu.
+- **Odchýlky od špecifikácie:** Komponenty
   sú vlastné, nie z Material štýlu Slintu, ktorý má pevnú paletu. Pružiny sú aproximované
   kubickými krivkami, lebo Slint nemá fyzikálne animácie.
 
@@ -97,11 +111,17 @@ hover, stlačenie, fokus z klávesnice, vypnuté a načítavanie, prístupné me
 | `ACINEMA_THEME` | `light` alebo `dark`: vynúti tému bez uloženia (pre vývoj) |
 | `ACINEMA_PLUGIN_LOG` | Vypisuje `console.log` pluginov a chyby ich JS úloh |
 | `ACINEMA_VSYNC=dwm` | Časovanie snímok podľa kompozítora (`DwmFlush`) namiesto vsyncu ovládača |
+| `ACINEMA_DATA_DIR` | Iný priečinok s nastaveniami (testy tak nemenia tvoj profil) |
+| `ACINEMA_NO_ACTIVATE` | Okno sa otvorí mimo obrazovky a bez kradnutia klávesnice (automatické testy) |
+| `ACINEMA_OPEN_TRACKS` | Po načítaní stôp otvorí menu zvuku a titulkov (test) |
+| `ACINEMA_PREVIEW_AT` | S `play:<url>`: vyžiada náhľady posuvníka pre zadané sekundy, napr. `30,200` (test) |
+| `ACINEMA_PREVIEW_DUMP` | Priečinok, kam sa uložia náhľady posuvníka ako PNG (test) |
+| `ACINEMA_MPV_OPTS` | Doplnkové voľby mpv `kľúč=hodnota,kľúč=hodnota` (vývoj) |
 
 ## Ovládanie prehrávača
 
-Medzerník / K: pauza · ←/→: ±10 s · ↑/↓: hlasitosť · M: stlmiť · C: titulky (prepína
-vypnuté → každá stopa → vypnuté) · F alebo F11: celá obrazovka · Esc: ukončiť celú obrazovku /
+Medzerník / K: pauza · ←/→: ±10 s · ↑/↓: hlasitosť · M: stlmiť · T: menu zvuku a titulkov ·
+C: ďalšie titulky (vypnuté → každá stopa → vypnuté) · A: ďalšia zvuková stopa · F alebo F11: celá obrazovka · Esc: ukončiť celú obrazovku /
 späť · dvojklik: celá obrazovka · F3: HUD. Tlačidlo rýchlosti prepína 1× → 1,25× → 1,5× → 2× →
 0,5× → 0,75×.
 
@@ -109,8 +129,15 @@ späť · dvojklik: celá obrazovka · F3: HUD. Tlačidlo rýchlosti prepína 1�
 
 Prvá snímka ~0,75 s po štarte (s teplou cache). Posúvanie domovskej obrazovky bez zásekov
 (najdlhšia snímka 5 – 11 ms), video zamknuté na frekvenciu displeja (62 FPS), render UI + videa
-~1 ms na snímku. RAM ~200 MB pri prehliadaní, ~500 – 600 MB počas videa (väčšinu tvorí
-vyrovnávacia pamäť mpv).
+~1 ms na snímku. RAM ~150 – 200 MB pri prehliadaní, ~300 – 350 MB počas 1080p videa.
+Vyrovnávacia pamäť mpv je 48 MB dopredu a 12 MB dozadu (predtým 96 + 32 MB, pri 4K
+streamoch RAM rástla k ~600 MB). Hardvérové dekódovanie ostáva `d3d11va-copy`: režimy bez
+kopírovania s OpenGL vykresľovaním nefungujú a mpv by prešlo na softvér.
+
+Náhľad na posuvníku beží v druhej, tichej inštancii mpv (skok na kľúčovú snímku, softvérové
+vykreslenie 256 × 144). Pri prechádzaní trvá snímka ~0,1 – 0,6 s, pri vzdialenom skoku
+~0,5 – 1 s (stiahnutie segmentu). Inštancia vzniká pri prvom prejdení myšou, pridá ~150 MB
+a po 10 s nečinnosti sa zruší.
 
 ## Známe obmedzenia
 
@@ -123,10 +150,17 @@ vyrovnávacia pamäť mpv).
   frekvencia displeja (ovládač ich nesynchronizuje); nespôsobuje to záseky, len zbytočnú prácu GPU.
 - Pri prvom spustení videa môže byť jednorazový zásek (kompilácia shaderov mpv).
 - `libmpv-2.dll` nie je súčasťou repozitára.
+- HLS streamy, ktoré majú titulky v samostatných WebVTT stopách, ukazujú v menu len vložené
+  skryté titulky (CEA-608); mpv cez FFmpeg tieto stopy neotvorí.
+- Niektoré emoji v popisoch addonov (napr. 🏷) písmo ani systémová náhrada nevykreslí.
 
 ## Licencia
 
 [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
+
+Súčasťou sú aj diela tretích strán pod vlastnými licenciami, kompatibilnými s GPL-3.0:
+písmo Google Sans Flex (SIL Open Font License 1.1, [ui/fonts/OFL.txt](ui/fonts/OFL.txt)) a
+ikony Material Symbols od Googlu (Apache-2.0, [ui/icons-src/LICENSE](ui/icons-src/LICENSE)).
 
 Projekt je inšpirovaný aplikáciou [Nuvio Desktop](https://github.com/NuvioMedia/NuvioDesktop)
 (GPL-3.0). Kód prevzatý alebo preložený z nej je v hlavičke súboru označený zdrojom

@@ -30,6 +30,11 @@ pub const RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 pub const RENDER_PARAM_OPENGL_FBO: c_int = 3;
 pub const RENDER_PARAM_FLIP_Y: c_int = 4;
 pub const RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
+pub const RENDER_PARAM_SW_SIZE: c_int = 17;
+pub const RENDER_PARAM_SW_FORMAT: c_int = 18;
+pub const RENDER_PARAM_SW_STRIDE: c_int = 19;
+pub const RENDER_PARAM_SW_POINTER: c_int = 20;
+pub const RENDER_UPDATE_FRAME: u64 = 1;
 
 #[repr(C)]
 pub struct RenderParam {
@@ -52,8 +57,8 @@ pub struct OpenGlFbo {
 }
 
 #[repr(C)]
-struct Event {
-    event_id: c_int,
+pub(crate) struct Event {
+    pub(crate) event_id: c_int,
     error: c_int,
     reply_userdata: u64,
     data: *mut c_void,
@@ -78,15 +83,15 @@ type UpdateFn = unsafe extern "C" fn(*mut c_void);
 pub struct Api {
     _lib: libloading::Library,
     pub client_api_version: unsafe extern "C" fn() -> u64,
-    create: unsafe extern "C" fn() -> Handle,
-    initialize: unsafe extern "C" fn(Handle) -> c_int,
-    terminate_destroy: unsafe extern "C" fn(Handle),
-    set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
-    set_property_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
-    command: unsafe extern "C" fn(Handle, *mut *const c_char) -> c_int,
+    pub(crate) create: unsafe extern "C" fn() -> Handle,
+    pub(crate) initialize: unsafe extern "C" fn(Handle) -> c_int,
+    pub(crate) terminate_destroy: unsafe extern "C" fn(Handle),
+    pub(crate) set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
+    pub(crate) set_property_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
+    pub(crate) command: unsafe extern "C" fn(Handle, *mut *const c_char) -> c_int,
     observe_property: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
-    wait_event: unsafe extern "C" fn(Handle, f64) -> *mut Event,
-    wakeup: unsafe extern "C" fn(Handle),
+    pub(crate) wait_event: unsafe extern "C" fn(Handle, f64) -> *mut Event,
+    pub(crate) wakeup: unsafe extern "C" fn(Handle),
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     pub render_context_create: unsafe extern "C" fn(*mut RenderCtx, Handle, *mut RenderParam) -> c_int,
     pub render_context_set_update_callback: unsafe extern "C" fn(RenderCtx, Option<UpdateFn>, *mut c_void),
@@ -192,8 +197,10 @@ pub enum PlayerEvent {
     Speed(f64),
     /// Selected subtitle track id, or "no".
     SubId(String),
-    /// Number of subtitle tracks in the file (embedded and added).
-    SubCount(usize),
+    /// Audio and subtitle tracks of the file (embedded and added).
+    Tracks(crate::tracks::Tracks),
+    /// Bytes held in the demuxer cache.
+    CacheBytes(u64),
     HwDec(String),
     Dropped(i64),
     Loading,
@@ -241,8 +248,10 @@ impl Player {
             ("idle", "yes"),
             ("keep-open", "yes"),
             ("cache", "yes"),
-            ("demuxer-max-bytes", "96MiB"),
-            ("demuxer-max-back-bytes", "32MiB"),
+            // Read-ahead cache. 48 MiB is ~20 s of a 4K remux at 18 Mbps; the old
+            // 96+32 MiB let RAM climb to ~600 MB on 4K streams.
+            ("demuxer-max-bytes", "48MiB"),
+            ("demuxer-max-back-bytes", "12MiB"),
             ("gpu-shader-cache-dir", &shader_cache),
             ("network-timeout", "20"),
             ("sub-auto", "fuzzy"),
@@ -254,13 +263,21 @@ impl Player {
         for (k, v) in options {
             player.set_option(k, v)?;
         }
+        // Development aid: ACINEMA_MPV_OPTS="key=value,key=value" overrides options.
+        if let Ok(extra) = std::env::var("ACINEMA_MPV_OPTS") {
+            for kv in extra.split(',').filter(|s| !s.is_empty()) {
+                if let Some((k, v)) = kv.split_once('=') {
+                    player.set_option(k.trim(), v.trim())?;
+                }
+            }
+        }
         let v = unsafe { (api.client_api_version)() };
         eprintln!("[acinema] libmpv client API {}.{}", v >> 16, v & 0xffff);
         let rc = unsafe { (api.initialize)(handle) };
         if rc < 0 {
             return Err(format!("mpv_initialize: {}", api.error(rc)));
         }
-        let observed: [(&str, c_int); 11] = [
+        let observed: [(&str, c_int); 12] = [
             ("time-pos", FORMAT_DOUBLE),
             ("duration", FORMAT_DOUBLE),
             ("pause", FORMAT_FLAG),
@@ -273,6 +290,7 @@ impl Player {
             ("sid", FORMAT_STRING),
             // Node properties come as JSON when observed as strings.
             ("track-list", FORMAT_STRING),
+            ("demuxer-cache-state", FORMAT_STRING),
         ];
         for (i, (name, fmt)) in observed.iter().enumerate() {
             let c = CString::new(*name).unwrap();
@@ -358,13 +376,6 @@ fn event_loop(api: &'static Api, handle: Handle, quit: &AtomicBool, emit: impl F
     }
 }
 
-/// Counts subtitle tracks in mpv's `track-list` (JSON array of tracks).
-pub fn count_subs(json: &str) -> usize {
-    serde_json::from_str::<Vec<serde_json::Value>>(json)
-        .map(|tracks| tracks.iter().filter(|t| t["type"] == "sub").count())
-        .unwrap_or(0)
-}
-
 unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
     let name = unsafe { CStr::from_ptr(p.name) }.to_str().ok()?;
     if p.data.is_null() {
@@ -374,7 +385,7 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
             "duration" => Some(PlayerEvent::Duration(0.0)),
             "hwdec-current" => Some(PlayerEvent::HwDec(String::new())),
             "sid" => Some(PlayerEvent::SubId("no".into())),
-            "track-list" => Some(PlayerEvent::SubCount(0)),
+            "track-list" => Some(PlayerEvent::Tracks(crate::tracks::parse("[]"))),
             _ => None,
         };
     }
@@ -394,9 +405,14 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
                 let s = *(p.data as *const *const c_char);
                 Some(PlayerEvent::SubId(CStr::from_ptr(s).to_string_lossy().into_owned()))
             }
+            ("demuxer-cache-state", FORMAT_STRING) => {
+                let s = CStr::from_ptr(*(p.data as *const *const c_char)).to_string_lossy();
+                let v: serde_json::Value = serde_json::from_str(&s).ok()?;
+                Some(PlayerEvent::CacheBytes(v["total-bytes"].as_u64().unwrap_or(0)))
+            }
             ("track-list", FORMAT_STRING) => {
                 let s = *(p.data as *const *const c_char);
-                Some(PlayerEvent::SubCount(count_subs(&CStr::from_ptr(s).to_string_lossy())))
+                Some(PlayerEvent::Tracks(crate::tracks::parse(&CStr::from_ptr(s).to_string_lossy())))
             }
             ("hwdec-current", FORMAT_STRING) => {
                 let s = *(p.data as *const *const c_char);
