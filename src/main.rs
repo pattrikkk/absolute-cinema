@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod catalog;
+mod addons;
+mod details;
+mod home;
 mod images;
 mod mpv;
 mod perf;
+mod plugins;
+mod settings_page;
+mod sources;
+#[cfg(test)]
+mod sources_test;
+mod store;
 mod video;
 
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::ComponentHandle;
 use std::cell::RefCell;
-use std::collections::HashSet;
-use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -18,9 +24,19 @@ use std::time::{Duration, Instant};
 slint::include_modules!();
 
 /// Big Buck Bunny (CC BY 3.0, Blender Foundation) as an adaptive HLS stream.
+/// Used only by the smoke test.
 const DEMO_STREAM: &str = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
-const BACKDROP_KEY: usize = usize::MAX;
-const MAX_PAGES: usize = 10;
+const BROWSER_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+pub const IMG_CARD: u64 = 1;
+pub const IMG_HERO: u64 = 2;
+pub const IMG_DETAIL_BACKDROP: u64 = 3;
+pub const IMG_DETAIL_POSTER: u64 = 4;
+
+pub fn image_key(kind: u64, a: u32, b: u32) -> u64 {
+    (kind << 56) | ((a as u64 & 0x0fff_ffff) << 28) | (b as u64 & 0x0fff_ffff)
+}
 
 thread_local! {
     static UI: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
@@ -34,25 +50,14 @@ static VIDEO_ALIVE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct State {
-    items: Vec<catalog::Meta>,
-    ids: HashSet<String>,
-    images: Vec<Option<slint::Image>>,
-    requested: Vec<bool>,
-    cols: usize,
-    rows: Rc<VecModel<PosterRow>>,
-    row_models: Vec<Rc<VecModel<Poster>>>,
-    generation: u64,
-    detail_generation: u64,
-    kind: String,
-    search: String,
-    next_skip: usize,
-    loading: bool,
-    exhausted: bool,
-    selected: Option<usize>,
     duration: f64,
     shown_second: i64,
     volume: f64,
     fullscreen: bool,
+    /// Subtitles to attach once the current file has loaded.
+    pending_subs: Vec<(String, String)>,
+    /// Page to return to from the player.
+    player_return: i32,
 }
 
 pub fn with_ui(f: impl FnOnce(&AppWindow)) {
@@ -78,6 +83,10 @@ fn ready_player() -> Option<&'static mpv::Player> {
     PLAYER.get().and_then(|p| p.as_ref().ok())
 }
 
+pub fn loader() -> &'static images::Loader {
+    LOADER.get().expect("loader initialised in main")
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     // Slint paces frames with a ~16 ms timer; at Windows' default 15.6 ms timer
@@ -96,37 +105,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui = AppWindow::new()?;
     mark(started, "window created");
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
-    STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        s.kind = "movie".into();
-        s.volume = 100.0;
-        s.cols = 1;
-        ui.set_rows(ModelRc::from(s.rows.clone()));
-    });
+    STATE.with(|s| s.borrow_mut().volume = 100.0);
 
     let _ = LOADER.set(images::Loader::new(6, |job, pixels| {
         let _ = slint::invoke_from_event_loop(move || on_image(job, pixels));
     }));
 
     wire_callbacks(&ui);
+    home::install(&ui);
+    details::install(&ui);
+    settings_page::install(&ui);
     perf::install(&ui, started)?;
 
     // Load libmpv off the UI thread so it never delays the first frame.
-    std::thread::spawn(|| {
-        match player() {
-            // One frame so the render context gets created right away.
-            Ok(_) => {
-                let _ = slint::invoke_from_event_loop(|| with_ui(|ui| ui.window().request_redraw()));
-            }
-            Err(e) => eprintln!("[kino] {e}"),
+    std::thread::spawn(|| match player() {
+        // One frame so the render context gets created right away.
+        Ok(_) => {
+            let _ = slint::invoke_from_event_loop(|| with_ui(|ui| ui.window().request_redraw()));
         }
+        Err(e) => eprintln!("[acinema] {e}"),
     });
-    load_catalog(true);
-    if smoke() || std::env::var_os("KINO_HUD").is_some() {
+
+    if store::get().initialized {
+        home::show("home", "");
+    } else {
+        first_run();
+    }
+    if smoke() || std::env::var_os("ACINEMA_HUD").is_some() {
         ui.set_perf_visible(true);
     }
     if smoke() {
         run_smoke_test();
+    }
+    // Development aid: ACINEMA_START=details|settings|scrolled opens that screen.
+    if let Ok(start) = std::env::var("ACINEMA_START") {
+        slint::Timer::single_shot(Duration::from_secs(3), move || match start.as_str() {
+            "settings" => with_ui(|ui| ui.invoke_open_settings()),
+            "scrolled" => with_ui(|ui| ui.invoke_scroll_by(700.0)),
+            _ => {
+                if let Some((shelf, idx)) = home::first_card() {
+                    with_ui(|ui| ui.global::<Home>().invoke_open(shelf, idx));
+                }
+            }
+        });
     }
 
     mark(started, "entering event loop");
@@ -143,55 +164,65 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Installs the default metadata addon (Cinemeta) on first start.
+fn first_run() {
+    home::show("home", "");
+    std::thread::spawn(|| {
+        let result = addons::install(addons::CINEMETA);
+        let _ = slint::invoke_from_event_loop(move || {
+            match result {
+                Ok(addon) => store::update(|s| {
+                    if !s.addons.iter().any(|a| a.url == addon.url) {
+                        s.addons.insert(0, addon);
+                    }
+                    s.initialized = true;
+                }),
+                Err(e) => eprintln!("[acinema] default addon: {e}"),
+            }
+            if with_page() == 0 {
+                home::show(&home::current_tab(), "");
+            }
+        });
+    });
+}
+
+fn with_page() -> i32 {
+    let mut page = 0;
+    with_ui(|ui| page = ui.get_page());
+    page
+}
+
 fn wire_callbacks(ui: &AppWindow) {
     ui.global::<Fmt>().on_time(|t| fmt_time(t as f64).into());
 
-    ui.on_columns_changed(|cols| {
-        STATE.with(|s| {
-            let mut s = s.borrow_mut();
-            s.cols = cols.max(1) as usize;
-            rebuild_rows(&mut s);
-        });
-        request_visible_now();
-    });
-    ui.on_visible_rows(|first, last| request_rows(first.max(0) as usize, last.max(0) as usize));
-
-    ui.on_select_kind(|kind| {
-        let changed = STATE.with(|s| {
-            let mut s = s.borrow_mut();
-            let changed = s.kind != kind.as_str() || !s.search.is_empty();
-            s.kind = kind.to_string();
-            s.search.clear();
-            changed
-        });
-        with_ui(|ui| {
-            ui.set_kind(kind.clone());
-            ui.set_search_text("".into());
-        });
-        if changed {
-            load_catalog(true);
-        }
+    ui.on_select_tab(|tab| {
+        with_ui(|ui| ui.set_search_text("".into()));
+        home::show(&tab, "");
     });
     ui.on_search(|text| {
-        STATE.with(|s| s.borrow_mut().search = text.trim().to_string());
-        load_catalog(true);
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            home::show("home", "");
+        } else {
+            home::show("search", &text);
+        }
     });
-
-    ui.on_open_item(open_item);
-    ui.on_go_back(|| with_ui(|ui| ui.set_page(0)));
-
-    ui.on_play_demo(|| {
-        let title = STATE.with(|s| {
-            let s = s.borrow();
-            s.selected.map(|i| format!("{} — ukážka (Big Buck Bunny)", s.items[i].name))
-        });
-        play(DEMO_STREAM.into(), title.unwrap_or_else(|| "Big Buck Bunny".into()));
+    ui.on_go_back(|| {
+        let page = with_page();
+        if page == 1 {
+            details::cancel_search();
+        }
+        with_ui(|ui| ui.set_page(0));
+        if page == 3 {
+            // Addons may have changed.
+            home::show(&home::current_tab(), "");
+        }
     });
     ui.on_play_url(|text| {
         let url = text.trim().trim_matches('"').to_string();
         if !url.is_empty() {
             let title = url.rsplit(['/', '\\']).next().unwrap_or(&url).to_string();
-            play(url, title);
+            play(addons::Stream { url, ..Default::default() }, title);
         }
     });
 
@@ -235,255 +266,24 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_activity(show_controls);
 }
 
-// ------------------------------------------------------------------ Catalog
-
-fn load_catalog(reset: bool) {
-    let request = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        if s.loading && !reset {
-            return None;
-        }
-        if reset {
-            s.generation += 1;
-            s.next_skip = 0;
-            s.exhausted = false;
-            s.items.clear();
-            s.ids.clear();
-            s.images.clear();
-            s.requested.clear();
-            rebuild_rows(&mut s);
-        }
-        s.loading = true;
-        Some((s.kind.clone(), s.search.clone(), s.next_skip, s.generation))
-    });
-    let Some((kind, search, skip, generation)) = request else { return };
-    if reset {
-        loader().clear();
-        with_ui(|ui| {
-            ui.set_status("Načítavam katalóg…".into());
-            ui.invoke_scroll_top();
-        });
-    }
-    std::thread::spawn(move || {
-        let result = catalog::fetch(&kind, &search, skip);
-        let _ = slint::invoke_from_event_loop(move || on_catalog(generation, result));
-    });
-}
-
-fn on_catalog(generation: u64, result: Result<Vec<catalog::Meta>, String>) {
-    let status = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        if s.generation != generation {
-            return None;
-        }
-        s.loading = false;
-        match result {
-            Ok(metas) => {
-                let got = metas.len();
-                let fresh: Vec<_> = metas.into_iter().filter(|m| s.ids.insert(m.id.clone())).collect();
-                s.next_skip += catalog::PAGE_SIZE;
-                s.exhausted = !s.search.is_empty()
-                    || got < catalog::PAGE_SIZE / 2
-                    || fresh.is_empty()
-                    || s.next_skip >= catalog::PAGE_SIZE * MAX_PAGES;
-                append_items(&mut s, fresh);
-                Some(if s.items.is_empty() { "Nič sa nenašlo.".to_string() } else { String::new() })
-            }
-            Err(e) => {
-                s.exhausted = true;
-                Some(e)
-            }
-        }
-    });
-    if let Some(status) = status {
-        with_ui(|ui| ui.set_status(status.into()));
-        request_visible_now();
-    }
-}
-
-fn subtitle(m: &catalog::Meta) -> String {
-    let mut parts = Vec::new();
-    if !m.year.is_empty() {
-        parts.push(m.year.clone());
-    }
-    if !m.rating.is_empty() {
-        parts.push(format!("IMDb {}", m.rating));
-    }
-    parts.join("  ·  ")
-}
-
-fn poster(s: &State, idx: usize) -> Poster {
-    let m = &s.items[idx];
-    let image = s.images[idx].clone();
-    Poster {
-        idx: idx as i32,
-        title: m.name.as_str().into(),
-        sub: subtitle(m).into(),
-        loaded: image.is_some(),
-        image: image.unwrap_or_default(),
-    }
-}
-
-fn rebuild_rows(s: &mut State) {
-    let cols = s.cols.max(1);
-    s.row_models.clear();
-    let mut rows = Vec::new();
-    for start in (0..s.items.len()).step_by(cols) {
-        let end = (start + cols).min(s.items.len());
-        let model = Rc::new(VecModel::from((start..end).map(|i| poster(s, i)).collect::<Vec<_>>()));
-        rows.push(PosterRow { items: ModelRc::from(model.clone()) });
-        s.row_models.push(model);
-    }
-    s.rows.set_vec(rows);
-}
-
-fn append_items(s: &mut State, fresh: Vec<catalog::Meta>) {
-    let cols = s.cols.max(1);
-    for meta in fresh {
-        let idx = s.items.len();
-        s.items.push(meta);
-        s.images.push(None);
-        s.requested.push(false);
-        let row = idx / cols;
-        if row == s.row_models.len() {
-            let model = Rc::new(VecModel::default());
-            s.rows.push(PosterRow { items: ModelRc::from(model.clone()) });
-            s.row_models.push(model);
-        }
-        let p = poster(s, idx);
-        s.row_models[row].push(p);
-    }
-}
-
-fn loader() -> &'static images::Loader {
-    LOADER.get().expect("loader initialised in main")
-}
-
-fn request_visible_now() {
-    let mut range = None;
-    with_ui(|ui| range = Some((ui.get_first_row(), ui.get_last_row())));
-    if let Some((first, last)) = range {
-        request_rows(first.max(0) as usize, last.max(0) as usize);
-    }
-}
-
-/// Queue posters for the visible rows plus two rows of look-ahead, and fetch
-/// the next catalog page when the user nears the end.
-fn request_rows(first: usize, last: usize) {
-    let mut size = (0u32, 0u32);
-    with_ui(|ui| {
-        let px = (ui.get_card_width() * ui.window().scale_factor()).ceil() as u32;
-        let w = px.div_ceil(16) * 16;
-        size = (w.max(96), w.max(96) * 3 / 2);
-    });
-    if size.0 == 0 {
-        return;
-    }
-    let need_more = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        let cols = s.cols.max(1);
-        let rows = s.row_models.len();
-        for row in first..=(last + 2).min(rows.saturating_sub(1)) {
-            for idx in row * cols..((row + 1) * cols).min(s.items.len()) {
-                if s.requested[idx] {
-                    continue;
-                }
-                s.requested[idx] = true;
-                if let Some(url) = s.items[idx].poster.clone() {
-                    loader().request(images::Job {
-                        key: idx,
-                        url: poster_url(&url, size.0),
-                        width: size.0,
-                        height: size.1,
-                        generation: s.generation,
-                    });
-                }
-            }
-        }
-        !s.loading && !s.exhausted && rows > 0 && last + 3 >= rows
-    });
-    if need_more {
-        load_catalog(false);
-    }
-}
-
-/// Metahub serves several sizes; only fetch the bigger one on HiDPI cards.
-fn poster_url(url: &str, width: u32) -> String {
-    if width > 240 { url.replace("/poster/small/", "/poster/medium/") } else { url.to_string() }
-}
-
 fn on_image(job: images::Job, pixels: images::Pixels) {
     let image = slint::Image::from_rgb8(pixels);
-    if job.key == BACKDROP_KEY {
-        let current = STATE.with(|s| s.borrow().detail_generation == job.generation);
-        if current {
-            with_ui(|ui| ui.set_detail_backdrop(image));
-        }
-        return;
-    }
-    let selected = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        if s.generation != job.generation || job.key >= s.items.len() {
-            return false;
-        }
-        s.images[job.key] = Some(image.clone());
-        let cols = s.cols.max(1);
-        let (row, col) = (job.key / cols, job.key % cols);
-        let p = poster(&s, job.key);
-        if let Some(model) = s.row_models.get(row) {
-            if col < model.row_count() {
-                model.set_row_data(col, p);
-            }
-        }
-        s.selected == Some(job.key)
-    });
-    if selected {
-        with_ui(|ui| ui.set_detail_poster(image));
-    }
-}
-
-// ------------------------------------------------------------------ Details
-
-fn open_item(idx: i32) {
-    let Some((meta, image, generation)) = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        let idx = idx as usize;
-        let meta = s.items.get(idx)?.clone();
-        s.selected = Some(idx);
-        s.detail_generation += 1;
-        Some((meta, s.images[idx].clone(), s.detail_generation))
-    }) else {
-        return;
-    };
-    let mut parts = vec![];
-    if !meta.year.is_empty() {
-        parts.push(meta.year.clone());
-    }
-    if !meta.runtime.is_empty() {
-        parts.push(meta.runtime.clone());
-    }
-    if !meta.rating.is_empty() {
-        parts.push(format!("IMDb {}", meta.rating));
-    }
-    if !meta.genres.is_empty() {
-        parts.push(meta.genres.join(", "));
-    }
-    with_ui(|ui| {
-        ui.set_detail_title(meta.name.as_str().into());
-        ui.set_detail_meta(parts.join("   ·   ").into());
-        ui.set_detail_desc(meta.description.as_str().into());
-        ui.set_detail_poster(image.unwrap_or_default());
-        ui.set_detail_backdrop(slint::Image::default());
-        ui.set_page(1);
-    });
-    if let Some(url) = meta.background {
-        loader().request(images::Job { key: BACKDROP_KEY, url, width: 1600, height: 900, generation });
+    let kind = job.key >> 56;
+    let a = ((job.key >> 28) & 0x0fff_ffff) as u32;
+    let b = (job.key & 0x0fff_ffff) as u32;
+    match kind {
+        IMG_CARD => home::on_card_image(a, b, job.generation, image),
+        IMG_HERO => home::on_hero_image(job.generation, image),
+        IMG_DETAIL_BACKDROP | IMG_DETAIL_POSTER => details::on_image(kind, job.generation, image),
+        _ => {}
     }
 }
 
 // ------------------------------------------------------------------- Player
 
-fn play(url: String, title: String) {
+/// Plays a stream, applying the HTTP headers its source asked for.
+pub fn play(stream: addons::Stream, title: String) {
+    let back = with_page();
     with_ui(|ui| {
         ui.set_player_title(title.into());
         ui.set_error("".into());
@@ -493,12 +293,31 @@ fn play(url: String, title: String) {
         ui.set_time_text("".into());
         ui.set_page(2);
     });
-    STATE.with(|s| s.borrow_mut().shown_second = -1);
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.shown_second = -1;
+        s.pending_subs = stream.subtitles.clone();
+        s.player_return = if back == 2 { 1 } else { back };
+    });
     show_controls();
     std::thread::spawn(move || {
         let result = player().and_then(|p| {
+            let mut ua = BROWSER_UA.to_string();
+            let mut referrer = String::new();
+            let _ = p.command(&["change-list", "http-header-fields", "clr", ""]);
+            for (k, v) in &stream.headers {
+                match k.to_ascii_lowercase().as_str() {
+                    "user-agent" => ua = v.clone(),
+                    "referer" | "referrer" => referrer = v.clone(),
+                    _ => {
+                        let _ = p.command(&["change-list", "http-header-fields", "append", &format!("{k}: {v}")]);
+                    }
+                }
+            }
+            p.set_property("user-agent", &ua);
+            p.set_property("referrer", &referrer);
             p.set_property("pause", "no");
-            p.command(&["loadfile", &url, "replace"])
+            p.command(&["loadfile", &stream.url, "replace"])
         });
         if let Err(e) = result {
             let _ = slint::invoke_from_event_loop(move || {
@@ -517,9 +336,10 @@ fn player_back() {
     }
     set_fullscreen(false);
     HIDE_TIMER.with(|t| t.stop());
+    let back = STATE.with(|s| s.borrow().player_return);
     with_ui(|ui| {
         ui.set_controls_visible(true);
-        ui.set_page(1);
+        ui.set_page(back);
     });
 }
 
@@ -604,7 +424,16 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             ui.set_loading(true);
             ui.set_error("".into());
         }),
-        Loaded => with_ui(|ui| ui.set_loading(false)),
+        Loaded => {
+            with_ui(|ui| ui.set_loading(false));
+            let subs = STATE.with(|s| std::mem::take(&mut s.borrow_mut().pending_subs));
+            if let Some(p) = ready_player() {
+                for (url, lang) in subs {
+                    let title = if lang.is_empty() { "Titulky".to_string() } else { lang.clone() };
+                    let _ = p.command(&["sub-add", &url, "auto", &title, &lang]);
+                }
+            }
+        }
         Error(e) => with_ui(|ui| {
             ui.set_loading(false);
             ui.set_error(format!("Prehrávanie zlyhalo: {e}").into());
@@ -620,27 +449,36 @@ fn mark(started: Instant, what: &str) {
 
 pub fn smoke() -> bool {
     static SMOKE: OnceLock<bool> = OnceLock::new();
-    *SMOKE.get_or_init(|| std::env::var_os("KINO_SMOKE").is_some())
+    *SMOKE.get_or_init(|| std::env::var_os("ACINEMA_SMOKE").is_some())
 }
 
-/// KINO_SMOKE=1: scroll the catalog for 6 s, then play the demo for 15 s,
-/// logging the perf HUD to stderr, then quit. Lets smoothness be measured
-/// without anyone driving the UI.
+/// ACINEMA_SMOKE=1: scroll the home rows, open a title, play the demo stream
+/// and seek, logging the perf HUD to stderr, then quit. Lets smoothness be
+/// measured without anyone driving the UI.
 fn run_smoke_test() {
     let t0 = Instant::now();
     let scroll = slint::Timer::default();
     scroll.start(slint::TimerMode::Repeated, Duration::from_millis(8), move || {
         let elapsed = t0.elapsed().as_secs_f64();
-        if (2.0..8.0).contains(&elapsed) {
-            with_ui(|ui| ui.invoke_scroll_by(9.0));
+        if (3.0..7.0).contains(&elapsed) {
+            with_ui(|ui| ui.invoke_scroll_by(if elapsed < 5.0 { 9.0 } else { -9.0 }));
         }
     });
     std::mem::forget(scroll);
     slint::Timer::single_shot(Duration::from_secs(8), || {
-        eprintln!("[smoke] opening details + demo playback");
-        open_item(0);
-        slint::Timer::single_shot(Duration::from_millis(800), || {
-            with_ui(|ui| ui.invoke_play_demo());
+        let (rows, cards) = home::stats();
+        eprintln!("[smoke] home: {rows} rows, {cards} cards; opening a title");
+        if let Some((shelf, idx)) = home::first_card() {
+            with_ui(|ui| ui.global::<Home>().invoke_open(shelf, idx));
+        }
+        slint::Timer::single_shot(Duration::from_millis(2500), || {
+            let mut status = String::new();
+            with_ui(|ui| status = format!("{} | {}", ui.get_detail_title(), ui.get_streams_status()));
+            eprintln!("[smoke] details: {status}");
+            play(
+                addons::Stream { url: DEMO_STREAM.into(), ..Default::default() },
+                format!("{} — ukážka", details::title()),
+            );
             slint::Timer::single_shot(Duration::from_secs(10), || {
                 with_ui(|ui| ui.invoke_seek_relative(60.0));
                 eprintln!("[smoke] seek +60 s");

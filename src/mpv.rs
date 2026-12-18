@@ -110,7 +110,7 @@ impl Api {
             }
         }
         Err(format!(
-            "{last_err}. Polož libmpv-2.dll vedľa kino.exe alebo nastav KINO_LIBMPV."
+            "{last_err}. Polož libmpv-2.dll vedľa AbsoluteCinema.exe alebo nastav ACINEMA_LIBMPV."
         ))
     }
 
@@ -152,7 +152,7 @@ impl Api {
 
 fn library_candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Ok(p) = std::env::var("KINO_LIBMPV") {
+    if let Ok(p) = std::env::var("ACINEMA_LIBMPV") {
         out.push(PathBuf::from(p));
     }
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
@@ -249,7 +249,7 @@ impl Player {
             player.set_option(k, v)?;
         }
         let v = unsafe { (api.client_api_version)() };
-        eprintln!("[kino] libmpv client API {}.{}", v >> 16, v & 0xffff);
+        eprintln!("[acinema] libmpv client API {}.{}", v >> 16, v & 0xffff);
         let rc = unsafe { (api.initialize)(handle) };
         if rc < 0 {
             return Err(format!("mpv_initialize: {}", api.error(rc)));

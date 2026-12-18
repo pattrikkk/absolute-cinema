@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Debug, Clone)]
 pub struct Job {
-    pub key: usize,
+    pub key: u64,
     pub url: String,
     pub width: u32,
     pub height: u32,
@@ -108,7 +108,7 @@ fn fetch_cached(url: &str, cache: &std::path::Path) -> Result<Vec<u8>, String> {
     if let Ok(bytes) = std::fs::read(&path) {
         return Ok(bytes);
     }
-    let bytes = crate::catalog::agent()
+    let bytes = crate::addons::agent()
         .get(url)
         .call()
         .map_err(|e| e.to_string())?
@@ -131,5 +131,5 @@ pub fn cache_root() -> PathBuf {
         .or_else(|| std::env::var_os("XDG_CACHE_HOME"))
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("Kino").join("cache")
+    base.join("AbsoluteCinema").join("cache")
 }

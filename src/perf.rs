@@ -56,7 +56,7 @@ impl Stats {
         let cpu = (now - self.frame_begin).as_secs_f64() * 1000.0;
         if self.startup_ms.is_none() {
             let ms = (now - self.started).as_secs_f64() * 1000.0;
-            eprintln!("[kino] first frame {ms:.0} ms after start");
+            eprintln!("[acinema] first frame {ms:.0} ms after start");
             self.startup_ms = Some(ms);
         }
         if let Some(prev) = self.last_end {
@@ -64,6 +64,10 @@ impl Stats {
             // Gaps over 250 ms are idle time (nothing to redraw), not stutter.
             if gap < 250.0 {
                 self.worst_interval = self.worst_interval.max(gap);
+                if crate::smoke() && gap > 40.0 {
+                    let t = (now - self.started).as_secs_f64();
+                    eprintln!("[hitch] t={t:.2}s gap {gap:.0} ms (render {cpu:.1} ms)");
+                }
             }
         }
         self.last_end = Some(now);
@@ -171,17 +175,17 @@ pub fn install(ui: &AppWindow, started: Instant) -> Result<(), slint::SetRenderi
     })
 }
 
-/// Windows' GL drivers (seen on AMD) can block SwapBuffers for two refresh
-/// intervals in a composited window, capping the app at 30 FPS on a 60 Hz
-/// screen. Instead: turn off the driver's swap interval and wait for the
-/// desktop compositor (DwmFlush) before each frame. KINO_VSYNC=driver keeps
-/// the driver's vsync for comparison.
+/// Frame pacing. Default: leave the swap interval as the driver set it; that
+/// measured best (video locked to the display rate, no hitches). Forcing an
+/// interval of 1 made video uneven. ACINEMA_VSYNC=dwm turns the swap interval
+/// off and waits for the desktop compositor (DwmFlush) instead; it measured
+/// worse (100-190 ms hitches) and is kept only for comparison on other drivers.
 #[cfg(windows)]
 mod pacing {
     use std::ffi::{CStr, c_void};
 
     pub fn use_compositor_pacing(get_proc_address: &dyn Fn(&CStr) -> *const c_void) -> bool {
-        if std::env::var("KINO_VSYNC").is_ok_and(|v| v == "driver") {
+        if !std::env::var("ACINEMA_VSYNC").is_ok_and(|v| v == "dwm") {
             return false;
         }
         let f = get_proc_address(c"wglSwapIntervalEXT");

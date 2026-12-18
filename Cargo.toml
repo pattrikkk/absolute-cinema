@@ -1,18 +1,39 @@
 [package]
-name = "kino"
+name = "absolute-cinema"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "Rýchly desktopový mediálny prehrávač: Rust + Slint + libmpv"
+description = "AbsoluteCinema: rýchly desktopový mediálny prehrávač (Rust + Slint + libmpv)"
 publish = false
 
+[[bin]]
+name = "AbsoluteCinema"
+path = "src/main.rs"
+
 [dependencies]
+aes = "0.8"
+aes-gcm = "0.10"
+base64 = "0.22"
+cbc = { version = "0.1", features = ["alloc"] }
+ecb = { version = "0.1", features = ["alloc"] }
+ego-tree = "0.11"
+getrandom = "0.3"
 glow = "0.18.0"
+hex = "0.4.3"
+hmac = "0.12"
 image = { version = "0.25.10", default-features = false, features = ["webp", "jpeg", "png"] }
 libloading = "0.9.1"
+md-5 = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+rquickjs = "0.15.0"
+scraper = "0.29.0"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
 slint = "1.19.1"
 ureq = "3.6"
+url = "2.5.9"
 
 [build-dependencies]
 slint-build = "1.19.1"

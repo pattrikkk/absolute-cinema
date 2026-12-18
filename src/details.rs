@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Title page: metadata, seasons and episodes, and the list of streams that
+//! addons and plugins return, filled in as each source answers.
+
+use crate::addons::{self, Detail, Episode, Meta, Stream};
+use crate::sources::{self, Event, Target};
+use crate::{EpisodeItem, SeasonItem, StreamItem, images, loader, store, with_ui};
+use slint::{ModelRc, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Default)]
+struct DetailState {
+    generation: u64,
+    search_generation: u64,
+    meta: Meta,
+    detail: Option<Detail>,
+    season: u32,
+    season_episodes: Vec<Episode>,
+    selected: Option<usize>,
+    streams: Vec<Stream>,
+    streams_model: Rc<VecModel<StreamItem>>,
+    episodes_model: Rc<VecModel<EpisodeItem>>,
+    cancel: Option<Arc<AtomicBool>>,
+    total: usize,
+    answered: usize,
+    unsupported: usize,
+    failed: Vec<String>,
+    note: Option<String>,
+}
+
+thread_local! {
+    static DETAIL: RefCell<DetailState> = RefCell::new(DetailState::default());
+}
+
+pub fn install(ui: &crate::AppWindow) {
+    DETAIL.with(|d| {
+        let d = d.borrow();
+        ui.set_streams(ModelRc::from(d.streams_model.clone()));
+        ui.set_episodes(ModelRc::from(d.episodes_model.clone()));
+    });
+    ui.on_select_season(|n| select_season(n.max(0) as u32));
+    ui.on_select_episode(|i| select_episode(i.max(0) as usize));
+    ui.on_play_stream(|i| {
+        let picked = DETAIL.with(|d| {
+            let d = d.borrow();
+            let stream = d.streams.get(i as usize)?.clone();
+            Some((stream, player_title(&d)))
+        });
+        if let Some((stream, title)) = picked {
+            crate::play(stream, title);
+        }
+    });
+}
+
+fn player_title(d: &DetailState) -> String {
+    match d.selected.and_then(|i| d.season_episodes.get(i)) {
+        Some(ep) if ep.title.is_empty() => format!("{} — S{}E{}", d.meta.name, ep.season, ep.episode),
+        Some(ep) => format!("{} — S{}E{} {}", d.meta.name, ep.season, ep.episode, ep.title),
+        None => d.meta.name.clone(),
+    }
+}
+
+pub fn title() -> String {
+    DETAIL.with(|d| player_title(&d.borrow()))
+}
+
+fn meta_line(m: &Meta) -> String {
+    let mut parts = vec![];
+    if !m.year.is_empty() {
+        parts.push(m.year.clone());
+    }
+    if !m.runtime.is_empty() {
+        parts.push(m.runtime.clone());
+    }
+    if !m.rating.is_empty() {
+        parts.push(format!("IMDb {}", m.rating));
+    }
+    if !m.genres.is_empty() {
+        parts.push(m.genres.join(", "));
+    }
+    parts.join("   ·   ")
+}
+
+pub fn open(meta: Meta, poster: Option<slint::Image>) {
+    cancel_search();
+    let generation = DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        d.generation += 1;
+        d.meta = meta.clone();
+        d.detail = None;
+        d.season = 0;
+        d.season_episodes.clear();
+        d.selected = None;
+        d.streams.clear();
+        d.streams_model.set_vec(vec![]);
+        d.episodes_model.set_vec(vec![]);
+        d.generation
+    });
+    let is_series = meta.kind == "series";
+    with_ui(|ui| {
+        ui.set_detail_title(meta.name.as_str().into());
+        ui.set_detail_meta(meta_line(&meta).into());
+        ui.set_detail_desc(meta.description.as_str().into());
+        ui.set_detail_poster(poster.clone().unwrap_or_default());
+        ui.set_detail_backdrop(slint::Image::default());
+        ui.set_detail_is_series(is_series);
+        ui.set_detail_status("Načítavam…".into());
+        ui.set_seasons(ModelRc::default());
+        ui.set_streams_status("".into());
+        ui.set_streams_busy(false);
+        ui.set_page(1);
+    });
+    request_images(&meta, poster.is_none(), generation);
+
+    let addons = store::snapshot().addons;
+    let (kind, id) = (meta.kind.clone(), meta.id.clone());
+    std::thread::spawn(move || {
+        let result = addons::detail(&addons, &kind, &id);
+        let _ = slint::invoke_from_event_loop(move || on_detail(generation, result));
+    });
+}
+
+fn request_images(meta: &Meta, poster: bool, generation: u64) {
+    if let Some(url) = meta.background.clone() {
+        loader().request(images::Job { key: crate::image_key(crate::IMG_DETAIL_BACKDROP, 0, 0), url, width: 1920, height: 1080, generation });
+    }
+    if poster {
+        if let Some(url) = meta.poster.clone() {
+            let url = url.replace("/poster/small/", "/poster/medium/");
+            loader().request(images::Job { key: crate::image_key(crate::IMG_DETAIL_POSTER, 0, 0), url, width: 320, height: 480, generation });
+        }
+    }
+}
+
+fn on_detail(generation: u64, result: Result<Detail, String>) {
+    let current = DETAIL.with(|d| d.borrow().generation == generation);
+    if !current {
+        return;
+    }
+    match result {
+        Ok(detail) => {
+            let meta = detail.meta.clone();
+            let had_backdrop = DETAIL.with(|d| d.borrow().meta.background.is_some());
+            with_ui(|ui| {
+                ui.set_detail_title(meta.name.as_str().into());
+                ui.set_detail_meta(meta_line(&meta).into());
+                if !meta.description.is_empty() {
+                    ui.set_detail_desc(meta.description.as_str().into());
+                }
+                ui.set_detail_status("".into());
+            });
+            if !had_backdrop {
+                request_images(&meta, false, generation);
+            }
+            let is_series = !detail.episodes.is_empty();
+            let mut seasons: Vec<u32> = detail.episodes.iter().map(|e| e.season).collect();
+            seasons.dedup();
+            seasons.sort_by_key(|s| if *s == 0 { u32::MAX } else { *s });
+            seasons.dedup();
+            DETAIL.with(|d| {
+                let mut d = d.borrow_mut();
+                d.meta.name = meta.name.clone();
+                d.detail = Some(detail);
+            });
+            if is_series {
+                with_ui(|ui| {
+                    ui.set_detail_is_series(true);
+                    let items: Vec<SeasonItem> = seasons
+                        .iter()
+                        .map(|&n| SeasonItem {
+                            number: n as i32,
+                            label: if n == 0 { "Špeciály".into() } else { format!("{n}. séria").into() },
+                        })
+                        .collect();
+                    ui.set_seasons(ModelRc::from(Rc::new(VecModel::from(items))));
+                    ui.set_streams_status("Vyber epizódu.".into());
+                });
+                select_season(seasons.first().copied().unwrap_or(1));
+            } else {
+                with_ui(|ui| ui.set_detail_is_series(false));
+                let target = DETAIL.with(|d| {
+                    let d = d.borrow();
+                    Target {
+                        kind: d.meta.kind.clone(),
+                        video_id: d.meta.id.clone(),
+                        tmdb_id: d.detail.as_ref().and_then(|x| x.tmdb_id.clone()),
+                        season: None,
+                        episode: None,
+                    }
+                });
+                start_search(target);
+            }
+        }
+        Err(e) => {
+            with_ui(|ui| ui.set_detail_status(format!("Detail sa nepodarilo načítať: {e}").into()));
+            // Movies can still be searched by their id.
+            let target = DETAIL.with(|d| {
+                let d = d.borrow();
+                (d.meta.kind == "movie").then(|| Target {
+                    kind: "movie".into(),
+                    video_id: d.meta.id.clone(),
+                    tmdb_id: None,
+                    season: None,
+                    episode: None,
+                })
+            });
+            if let Some(t) = target {
+                start_search(t);
+            }
+        }
+    }
+}
+
+fn select_season(season: u32) {
+    let items = DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        let eps: Vec<Episode> = d
+            .detail
+            .as_ref()
+            .map(|x| x.episodes.iter().filter(|e| e.season == season).cloned().collect())
+            .unwrap_or_default();
+        d.season = season;
+        d.season_episodes = eps;
+        d.selected = None;
+        episode_items(&d)
+    });
+    with_ui(|ui| ui.set_season(season as i32));
+    DETAIL.with(|d| d.borrow().episodes_model.set_vec(items));
+}
+
+fn episode_items(d: &DetailState) -> Vec<EpisodeItem> {
+    d.season_episodes
+        .iter()
+        .enumerate()
+        .map(|(i, e)| EpisodeItem {
+            idx: i as i32,
+            number: e.episode.to_string().into(),
+            title: if e.title.is_empty() { format!("Epizóda {}", e.episode).into() } else { e.title.as_str().into() },
+            desc: e.overview.as_str().into(),
+            released: e.released.as_str().into(),
+            selected: d.selected == Some(i),
+        })
+        .collect()
+}
+
+fn select_episode(idx: usize) {
+    let target = DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        let ep = d.season_episodes.get(idx)?.clone();
+        let prev = d.selected.replace(idx);
+        let model = d.episodes_model.clone();
+        for i in [prev, Some(idx)].into_iter().flatten() {
+            if let Some(mut item) = slint::Model::row_data(&*model, i) {
+                item.selected = i == idx;
+                slint::Model::set_row_data(&*model, i, item);
+            }
+        }
+        Some(Target {
+            kind: "series".into(),
+            video_id: ep.id.clone(),
+            tmdb_id: d.detail.as_ref().and_then(|x| x.tmdb_id.clone()),
+            season: Some(ep.season),
+            episode: Some(ep.episode),
+        })
+    });
+    if let Some(t) = target {
+        start_search(t);
+    }
+}
+
+pub fn cancel_search() {
+    DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        d.search_generation += 1;
+        if let Some(c) = d.cancel.take() {
+            c.store(true, Ordering::Relaxed);
+        }
+    });
+}
+
+fn start_search(target: Target) {
+    cancel_search();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let search_generation = DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        d.cancel = Some(cancel.clone());
+        d.streams.clear();
+        d.streams_model.set_vec(vec![]);
+        d.total = 0;
+        d.answered = 0;
+        d.unsupported = 0;
+        d.failed.clear();
+        d.note = None;
+        d.search_generation
+    });
+    let settings = store::snapshot();
+    let (total, note) = sources::search(&settings, target, cancel, move |ev| {
+        let _ = slint::invoke_from_event_loop(move || on_source(search_generation, ev));
+    });
+    DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        d.total = total;
+        d.note = note;
+    });
+    update_status();
+}
+
+fn on_source(search_generation: u64, ev: Event) {
+    let fresh = DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        if d.search_generation != search_generation {
+            return None;
+        }
+        d.answered += 1;
+        match ev {
+            Event::Found { streams, unsupported, .. } => {
+                d.unsupported += unsupported;
+                let start = d.streams.len();
+                let items: Vec<StreamItem> = streams
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| StreamItem {
+                        idx: (start + i) as i32,
+                        source: s.source.as_str().into(),
+                        title: s.title.as_str().into(),
+                        detail: s.detail.as_str().into(),
+                    })
+                    .collect();
+                d.streams.extend(streams);
+                Some(items)
+            }
+            Event::Failed { source, error } => {
+                eprintln!("[sources] {source}: {error}");
+                d.failed.push(source);
+                Some(vec![])
+            }
+        }
+    });
+    if let Some(items) = fresh {
+        DETAIL.with(|d| {
+            let model = d.borrow().streams_model.clone();
+            for item in items {
+                model.push(item);
+            }
+        });
+        update_status();
+    }
+}
+
+fn update_status() {
+    let (text, busy) = DETAIL.with(|d| {
+        let d = d.borrow();
+        let found = d.streams.len();
+        let mut parts = Vec::new();
+        let busy = d.answered < d.total;
+        if d.total == 0 {
+            parts.push(
+                d.note.clone().unwrap_or_else(|| {
+                    "Žiadny nainštalovaný addon ani plugin neposkytuje zdroje. Pridaj ich v Nastaveniach, alebo prehraj vlastnú URL nižšie.".into()
+                }),
+            );
+            return (parts.join(" "), false);
+        }
+        if busy {
+            parts.push(format!("Hľadám zdroje… {}/{} · nájdených {found}", d.answered, d.total));
+        } else if found == 0 {
+            parts.push("Nenašli sa žiadne prehrateľné zdroje.".into());
+        } else {
+            parts.push(format!("Nájdených {found} zdrojov."));
+        }
+        if d.unsupported > 0 {
+            parts.push(format!("{} torrentových alebo externých odkazov sa nedá prehrať priamo.", d.unsupported));
+        }
+        if !d.failed.is_empty() {
+            parts.push(format!("Neodpovedali: {}.", d.failed.join(", ")));
+        }
+        if let Some(n) = &d.note {
+            parts.push(n.clone());
+        }
+        (parts.join(" "), busy)
+    });
+    with_ui(|ui| {
+        ui.set_streams_status(text.into());
+        ui.set_streams_busy(busy);
+    });
+}
+
+pub fn on_image(kind: u64, generation: u64, image: slint::Image) {
+    if DETAIL.with(|d| d.borrow().generation) != generation {
+        return;
+    }
+    with_ui(|ui| {
+        if kind == crate::IMG_DETAIL_BACKDROP {
+            ui.set_detail_backdrop(image);
+        } else {
+            ui.set_detail_poster(image);
+        }
+    });
+}
