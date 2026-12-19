@@ -247,6 +247,13 @@ pub fn enter() {
     // The sRGB encoding for SDR output (see hdr.rs) would force SDR here.
     player.set_property("target-trc", "auto");
     player.set_property("vo", "gpu-next");
+    // Diagnostics: mpv's own log of the D3D11 output (swap chain, color
+    // space, errors) next to playback.log while the HDR window is in use.
+    {
+        let log = crate::store::data_dir().join("mpv-hdr.log");
+        player.set_property("msg-level", "all=v");
+        player.set_property("log-file", &log.to_string_lossy());
+    }
     reopen_video(player);
     crate::playlog::note("HDR output: native D3D11 window");
 }
