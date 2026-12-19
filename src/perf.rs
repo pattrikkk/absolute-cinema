@@ -12,6 +12,20 @@ thread_local! {
     static PLAYBACK: RefCell<(String, i64)> = RefCell::new((String::new(), 0));
 }
 
+thread_local! {
+    static DOVI: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Dolby Vision profile of the video and whether the color filter is on.
+pub fn set_dovi(profile: Option<i64>, filter: bool) {
+    let text = match profile {
+        Some(p) if filter => format!("   Dolby Vision P{p} → libplacebo"),
+        Some(p) => format!("   Dolby Vision P{p} (bez filtra)"),
+        None => String::new(),
+    };
+    DOVI.with(|d| *d.borrow_mut() = text);
+}
+
 pub fn set_hwdec(name: String) {
     PLAYBACK.with(|p| p.borrow_mut().0 = name);
 }
@@ -104,6 +118,7 @@ impl Stats {
         if !hwdec.is_empty() || dropped > 0 {
             let hw = if hwdec.is_empty() { "sw" } else { hwdec.as_str() };
             text.push_str(&format!("\nhwdec {hw}   zahodené snímky {dropped}"));
+            DOVI.with(|d| text.push_str(&d.borrow()));
             let cache = CACHE_BYTES.with(|c| c.get());
             text.push_str(&format!("   cache {} MB", cache / (1024 * 1024)));
         }

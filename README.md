@@ -203,6 +203,12 @@ súbore na disku (`cache-on-disk`, súbor sa hneď zmaže), nie v RAM: 160 MB do
 4K) a 40 MB dozadu, v RAM z nej ostáva pár MB. Hardvérové dekódovanie ostáva
 `d3d11va-copy`: režimy bez kopírovania s OpenGL vykresľovaním nefungujú.
 
+**Dolby Vision:** OpenGL vykresľovanie mpv v libmpv render API nevie použiť DV metadáta
+(RPU). Profil 5 nemá HDR10 základ, takže bez nich je obraz zeleno-fialový. Keď má video
+stopa DV profil (zo `track-list`), zapne sa filter libplacebo (`apply_dolbyvision`, na GPU
+cez Vulkan), ktorý obraz prevedie na SDR BT.709; pri ďalšom súbore sa vypne. HUD (F3) ukazuje
+profil a stav filtra. `ACINEMA_NO_DOVI=1` ho vypne, `ACINEMA_FORCE_DOVI=5` ho vynúti (test).
+
 Preskakovanie a ďalšia epizóda (`src/skip.rs`, `src/upnext.rs`):
 
 - **Úvod, zhrnutie, titulky:** počas úseku je vpravo dole tlačidlo „Preskočiť úvod /

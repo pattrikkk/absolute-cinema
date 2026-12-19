@@ -17,6 +17,8 @@ pub struct Tracks {
     /// Subtitle tracks, preceded by an "Off" row with id 0.
     pub subs: Vec<Track>,
     pub sub_count: usize,
+    /// Dolby Vision profile of the playing video track, if it has one.
+    pub dovi_profile: Option<i64>,
 }
 
 pub fn parse(json: &str) -> Tracks {
@@ -25,6 +27,9 @@ pub fn parse(json: &str) -> Tracks {
     let mut any_sub_selected = false;
     for t in &list {
         let kind = t["type"].as_str().unwrap_or("");
+        if kind == "video" && t["selected"].as_bool() == Some(true) {
+            out.dovi_profile = t["dolby-vision-profile"].as_i64();
+        }
         if kind != "audio" && kind != "sub" {
             continue;
         }

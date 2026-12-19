@@ -99,6 +99,8 @@ struct State {
     /// When the position was last recorded / written to disk.
     recorded: Option<Instant>,
     saved: Option<Instant>,
+    /// The Dolby Vision filter is on for the current file.
+    dovi_vf: bool,
     /// A direct resume from "Continue watching": the title and video to open
     /// instead if the saved stream no longer plays.
     resume_fallback: Option<(addons::Meta, String)>,
@@ -107,6 +109,32 @@ struct State {
 /// Counts loadfile commands: a stop queued for an older video must not stop
 /// a newer one.
 static PLAY_GEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
+/// Dolby Vision video needs its RPU applied to get the right colors: profile
+/// 5 has no HDR10 base at all (without it the picture turns green and
+/// purple), and the others look better with it. mpv's OpenGL renderer used
+/// by the libmpv render API cannot do that, so libplacebo does it in the
+/// filter chain (on the GPU, through Vulkan) and hands mpv plain SDR BT.709.
+const DOVI_VF: &str = "lavfi=[libplacebo=apply_dolbyvision=1:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p]";
+
+fn apply_dovi(profile: Option<i64>) {
+    // Test aid: ACINEMA_FORCE_DOVI=<profile> treats any video as Dolby Vision.
+    let profile = profile.or_else(|| std::env::var("ACINEMA_FORCE_DOVI").ok().and_then(|p| p.parse().ok()));
+    let want = profile.is_some() && std::env::var_os("ACINEMA_NO_DOVI").is_none();
+    let changed = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let changed = s.dovi_vf != want;
+        s.dovi_vf = want;
+        changed
+    });
+    perf::set_dovi(profile, want);
+    if !changed {
+        return;
+    }
+    if let Some(p) = ready_player() {
+        p.set_property("vf", if want { DOVI_VF } else { "" });
+    }
+}
 
 pub fn seek_to(t: f64) {
     if let Some(p) = ready_player() {
@@ -722,6 +750,7 @@ pub fn play(stream: addons::Stream, title: String) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.shown_second = -1;
+        s.dovi_vf = false;
         s.pending_subs = stream.subtitles.clone();
         // Remembered for "Continue watching" to start it again directly.
         if let Some(e) = s.playing.as_mut() {
@@ -751,6 +780,8 @@ pub fn play(stream: addons::Stream, title: String) {
                     }
                 }
             }
+            // The Dolby Vision filter belongs to the previous file.
+            p.set_property("vf", "");
             p.set_property("user-agent", &ua);
             p.set_property("referrer", &referrer);
             p.set_property("pause", "no");
@@ -938,7 +969,9 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             with_ui(|ui| ui.set_speed_text(speed_text(v).into()));
         }
         SubId(id) => with_ui(|ui| ui.set_subs_on(id != "no" && id != "false")),
-        Tracks(t) => with_ui(|ui| {
+        Tracks(t) => {
+            apply_dovi(t.dovi_profile);
+            with_ui(|ui| {
             let rows = |v: &[tracks::Track]| {
                 v
                     .iter()
@@ -962,7 +995,8 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             }
             AUDIO_ROWS.with(|m| update_rows(m, rows(&t.audio)));
             SUB_ROWS.with(|m| update_rows(m, rows(&t.subs)));
-        }),
+            })
+        }
         Cache { bytes, secs, eof } => {
             perf::set_cache(bytes);
             preview::set_buffer(secs, eof);
