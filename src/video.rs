@@ -17,6 +17,8 @@ pub struct VideoRenderer {
 }
 
 static REDRAW_PENDING: AtomicBool = AtomicBool::new(false);
+/// New video frames drawn since the last file started loading.
+pub static NEW_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Called by mpv on its own thread whenever a new frame is ready.
 /// Coalesces into at most one pending redraw request on the UI thread.
@@ -72,7 +74,10 @@ impl VideoRenderer {
             gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
             let unpack_alignment = gl.get_parameter_i32(glow::UNPACK_ALIGNMENT);
 
-            (self.api.render_context_update)(self.ctx);
+            // MPV_RENDER_UPDATE_FRAME: a new video frame is to be drawn.
+            if (self.api.render_context_update)(self.ctx) & 1 != 0 {
+                NEW_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             let mut fbo = OpenGlFbo { fbo: fb as c_int, w: width as c_int, h: height as c_int, internal_format: 0 };
             let mut flip: c_int = 1;
             // Never let mpv sleep on the UI thread waiting for a frame's display time.

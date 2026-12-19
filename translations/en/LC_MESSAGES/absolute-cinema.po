@@ -753,3 +753,33 @@ msgstr "Network speed"
 
 msgid "Veľkosť súboru"
 msgstr "File size"
+
+msgid "Sieť"
+msgstr "Network"
+
+msgid "Platí pre prehrávanie streamov."
+msgstr "Applies to stream playback."
+
+msgid "Rýchlosť sťahovania"
+msgstr "Download speed"
+
+msgid "Bez limitu"
+msgstr "No limit"
+
+msgid "Šetriť linku"
+msgstr "Save bandwidth"
+
+msgid "Stream sa sťahuje tak rýchlo, ako to linka dovolí."
+msgstr "Streams download as fast as your connection allows."
+
+msgid "Plnou rýchlosťou, kým je pripravená aj minúta videa; potom len o polovicu rýchlejšie, než sa video prehráva. Zvyšok linky ostane voľný."
+msgstr "Full speed until a minute of video is ready, then only half again as fast as the video plays. The rest of your connection stays free."
+
+msgid "Pevný limit. Ak má stream vyšší bitrate, video sa bude zastavovať; vtedy vyber nižšie rozlíšenie."
+msgstr "A fixed limit. If the stream's bitrate is higher, playback will stall; pick a lower resolution then."
+
+msgid "Vyrovnávacia pamäť (na disku)"
+msgstr "Buffer (on disk)"
+
+msgid "Koľko videa dopredu sa môže stiahnuť. Väčšia pamäť prečká výpadky siete, ale zaberie viac miesta na disku počas prehrávania."
+msgstr "How much video may be downloaded ahead. A bigger buffer rides out network drops but takes more disk space while playing."

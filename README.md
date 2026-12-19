@@ -203,6 +203,12 @@ súbore na disku (`cache-on-disk`, súbor sa hneď zmaže), nie v RAM: 160 MB do
 4K) a 40 MB dozadu, v RAM z nej ostáva pár MB. Hardvérové dekódovanie ostáva
 `d3d11va-copy`: režimy bez kopírovania s OpenGL vykresľovaním nefungujú.
 
+**Rýchlosť sťahovania:** mpv nemá vlastný limit, preto pri zapnutom limite (Nastavenia → Sieť)
+ide HTTP prehrávača cez malý lokálny proxy (`src/throttle.rs`): HTTP sa preposiela, HTTPS ide
+CONNECT tunelom (šifrovanie ostáva medzi prehrávačom a serverom). Spätný smer tempuje jeden
+token bucket. „Šetriť linku“ sťahuje naplno, kým nie je v zásobe minúta videa, potom 1,5×
+bitrate videa. `ACINEMA_NET_LOG=1` vypisuje spojenia cez proxy.
+
 **Dolby Vision:** OpenGL vykresľovanie mpv v libmpv render API nevie použiť DV metadáta
 (RPU). Profil 5 nemá HDR10 základ, takže bez nich je obraz zeleno-fialový. Keď má video
 stopa DV profil (zo `track-list`), zapne sa filter libplacebo (`apply_dolbyvision`, na GPU

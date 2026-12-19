@@ -1724,6 +1724,10 @@ export component AppWindow inherits Window {
     callback toggle-scraper(int, int, bool);
     callback save-tmdb-key(string);
     callback set-theme-mode(int);
+    in property <int> download-limit;
+    in property <int> cache-index: 1;
+    callback set-download-limit(int);
+    callback set-cache-index(int);
     callback snack-action-clicked();
     callback snack-closed();
     callback toggle-pause();
@@ -2367,6 +2371,47 @@ export component AppWindow inherits Window {
                                 root.lang-menu-open = !root.lang-menu-open;
                             }
                         }
+                    }
+
+                    SectionHeader {
+                        title: @tr("Sieť");
+                        hint: @tr("Platí pre prehrávanie streamov.");
+                    }
+                    SettingLabel { text: @tr("Rýchlosť sťahovania"); }
+                    HorizontalLayout {
+                        alignment: start;
+                        ButtonGroup {
+                            label: @tr("Rýchlosť sťahovania");
+                            options: [@tr("Bez limitu"), @tr("Šetriť linku"), "50 Mb/s", "20 Mb/s", "10 Mb/s"];
+                            selected: root.download-limit;
+                            select(i) => { root.set-download-limit(i); }
+                        }
+                    }
+                    Text {
+                        text: root.download-limit == 0
+                            ? @tr("Stream sa sťahuje tak rýchlo, ako to linka dovolí.")
+                            : root.download-limit == 1
+                            ? @tr("Plnou rýchlosťou, kým je pripravená aj minúta videa; potom len o polovicu rýchlejšie, než sa video prehráva. Zvyšok linky ostane voľný.")
+                            : @tr("Pevný limit. Ak má stream vyšší bitrate, video sa bude zastavovať; vtedy vyber nižšie rozlíšenie.");
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-medium;
+                        wrap: word-wrap;
+                    }
+                    SettingLabel { text: @tr("Vyrovnávacia pamäť (na disku)"); }
+                    HorizontalLayout {
+                        alignment: start;
+                        ButtonGroup {
+                            label: @tr("Vyrovnávacia pamäť");
+                            options: ["80 MB", "160 MB", "400 MB", "1 GB"];
+                            selected: root.cache-index;
+                            select(i) => { root.set-cache-index(i); }
+                        }
+                    }
+                    Text {
+                        text: @tr("Koľko videa dopredu sa môže stiahnuť. Väčšia pamäť prečká výpadky siete, ale zaberie viac miesta na disku počas prehrávania.");
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-medium;
+                        wrap: word-wrap;
                     }
 
                     SectionHeader {

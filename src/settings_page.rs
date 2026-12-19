@@ -34,6 +34,22 @@ thread_local! {
 }
 
 pub fn install(ui: &crate::AppWindow) {
+    {
+        let s = store::get();
+        ui.set_download_limit(s.download_limit);
+        let mb = if s.cache_mb == 0 { 160 } else { s.cache_mb };
+        ui.set_cache_index(store::CACHE_CHOICES.iter().position(|c| *c == mb).unwrap_or(1) as i32);
+    }
+    ui.on_set_download_limit(|i| {
+        store::update(|s| s.download_limit = i);
+        crate::throttle::apply_settings();
+        with_ui(|ui| ui.set_download_limit(i));
+    });
+    ui.on_set_cache_index(|i| {
+        store::update(|s| s.cache_mb = store::CACHE_CHOICES.get(i as usize).copied().unwrap_or(160));
+        crate::throttle::apply_settings();
+        with_ui(|ui| ui.set_cache_index(i));
+    });
     // The expand button is hidden for now, so the rail always starts collapsed.
     ui.set_rail_expanded(false);
     ui.on_set_rail_expanded(|expanded| {

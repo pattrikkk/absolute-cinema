@@ -26,7 +26,14 @@ pub struct Settings {
     pub rail_expanded: bool,
     /// Set once the default addons were installed, so removing them sticks.
     pub initialized: bool,
+    /// Download speed: 0 = no limit, 1 = save bandwidth (paced to the
+    /// video's bitrate once a minute is buffered), 2/3/4 = 50/20/10 Mbit/s.
+    pub download_limit: i32,
+    /// Read-ahead cache on disk in MB (0 = the default, 160).
+    pub cache_mb: u32,
 }
+
+pub const CACHE_CHOICES: [u32; 4] = [80, 160, 400, 1000];
 
 pub fn data_dir() -> PathBuf {
     // ACINEMA_DATA_DIR: a separate profile, so test runs never touch the user's.

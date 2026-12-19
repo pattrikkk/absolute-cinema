@@ -23,6 +23,7 @@ mod sources_test;
 mod store;
 mod stream_info;
 mod theme;
+mod throttle;
 mod tracks;
 mod upnext;
 mod video;
@@ -169,8 +170,12 @@ thread_local! {
 /// second, so the model only changes when the bar would).
 fn set_cached_ranges(ranges: &[(f64, f64)]) {
     use slint::Model;
+    // Like YouTube: only the stretch the playhead is in (older stretches
+    // from before a seek would look like random marks on the bar).
+    let pos = with_ui_get(|ui| ui.get_position() as f64).unwrap_or(0.0);
     let rows: Vec<TimeRange> = ranges
         .iter()
+        .filter(|(a, b)| *a - 1.0 <= pos && pos <= *b + 1.0)
         .map(|(a, b)| TimeRange { start: ((a * 2.0).floor() / 2.0) as f32, end: ((b * 2.0).ceil() / 2.0) as f32 })
         .collect();
     CACHED.with(|m| {
@@ -888,6 +893,8 @@ pub fn play(stream: addons::Stream, title: String) {
             p.set_property("user-agent", &ua);
             p.set_property("referrer", &referrer);
             p.set_property("alang", &alang);
+            p.set_property("http-proxy", &throttle::proxy_for_playback());
+            throttle::apply_settings();
             p.set_property("pause", "no");
             // Resume where the video was left (Continue watching).
             p.set_property("start", &start.map(|t| format!("{t:.1}")).unwrap_or_else(|| "none".into()));
@@ -906,6 +913,7 @@ pub fn play(stream: addons::Stream, title: String) {
             });
             let mut generation = PLAY_GEN.lock().unwrap();
             *generation += 1;
+            video::NEW_FRAMES.store(0, std::sync::atomic::Ordering::Relaxed);
             p.command(&["loadfile", &stream.url, "replace"])
         });
         if let Err(e) = result {
@@ -1015,7 +1023,13 @@ fn on_player_event(ev: mpv::PlayerEvent) {
         TimePos(t) => {
             // The video is running: the frame transition can fade out, and
             // a saved stream proved it still works.
-            if t > 0.0 && with_ui_get(|ui| !ui.get_loading() && ui.global::<Home>().get_zoom_hold()).unwrap_or(false) {
+            // Only once frames of this file are really on screen (a few drawn,
+            // not buffering), so no black gap shows between frame and video.
+            let drawn = video::NEW_FRAMES.load(std::sync::atomic::Ordering::Relaxed) >= 3;
+            if t > 0.0
+                && drawn
+                && with_ui_get(|ui| !ui.get_loading() && !ui.get_buffering() && ui.global::<Home>().get_zoom_hold()).unwrap_or(false)
+            {
                 STATE.with(|s| s.borrow_mut().resume_fallback = None);
                 slint::Timer::single_shot(std::time::Duration::from_millis(120), end_zoom);
             }
@@ -1106,6 +1120,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
         Cache { bytes, secs, eof, ranges } => {
             perf::set_cache(bytes);
             preview::set_buffer(secs, eof);
+            throttle::on_buffer(if eof { 9999.0 } else { secs });
             set_cached_ranges(&ranges);
         }
         HwDec(name) => perf::set_hwdec(name),
