@@ -201,6 +201,10 @@ pub fn install(ui: &AppWindow, started: Instant) -> Result<(), slint::SetRenderi
             if ui.get_page() != 2 {
                 return;
             }
+            // With real HDR output mpv draws into its own window underneath.
+            if crate::hdrwin::active() {
+                return;
+            }
             if let Some(v) = video.as_mut() {
                 let size = ui.window().size();
                 v.render(size.width, size.height);

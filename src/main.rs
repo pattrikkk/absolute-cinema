@@ -5,6 +5,7 @@ mod addons;
 mod continue_watching;
 mod details;
 mod hdr;
+mod hdrwin;
 mod history;
 mod home;
 mod i18n;
@@ -107,6 +108,9 @@ struct State {
     saved: Option<Instant>,
     /// The Dolby Vision filter is on for the current file.
     dovi_vf: bool,
+    /// Dolby Vision profile and transfer curve of the current video.
+    dovi_profile: Option<i64>,
+    transfer: String,
     /// A direct resume from "Continue watching": the title and video to open
     /// instead if the saved stream no longer plays.
     resume_fallback: Option<(addons::Meta, String)>,
@@ -148,9 +152,11 @@ const DOVI_VF: &str = "lavfi=[libplacebo=apply_dolbyvision=1:colorspace=bt709:co
 fn apply_dovi(profile: Option<i64>) {
     // Test aid: ACINEMA_FORCE_DOVI=<profile> treats any video as Dolby Vision.
     let profile = profile.or_else(|| std::env::var("ACINEMA_FORCE_DOVI").ok().and_then(|p| p.parse().ok()));
-    let want = profile.is_some() && std::env::var_os("ACINEMA_NO_DOVI").is_none();
+    // With real HDR output, mpv (gpu-next) applies Dolby Vision itself.
+    let want = profile.is_some() && std::env::var_os("ACINEMA_NO_DOVI").is_none() && !hdrwin::active();
     let changed = STATE.with(|s| {
         let mut s = s.borrow_mut();
+        s.dovi_profile = profile;
         let changed = s.dovi_vf != want;
         s.dovi_vf = want;
         changed
@@ -162,6 +168,28 @@ fn apply_dovi(profile: Option<i64>) {
     if let Some(p) = ready_player() {
         p.set_property("vf", if want { DOVI_VF } else { "" });
     }
+}
+
+/// Real HDR output (a native D3D11 window under the app) while an HDR video
+/// plays on the player page and Windows HDR is on; inside the app otherwise.
+pub fn update_hdr_out() {
+    let (transfer, dovi) = STATE.with(|s| {
+        let s = s.borrow();
+        (s.transfer.clone(), s.dovi_profile)
+    });
+    let hdr_video = matches!(transfer.as_str(), "pq" | "hlg") || dovi.is_some();
+    let on_player = with_ui_get(|ui| ui.get_page() == 2).unwrap_or(false);
+    let want = on_player && hdr_video && hdr::is_on() && std::env::var_os("ACINEMA_NO_HDR_OUT").is_none();
+    if want == hdrwin::active() {
+        return;
+    }
+    if want {
+        hdrwin::enter();
+    } else {
+        hdrwin::leave();
+    }
+    // The Dolby Vision filter is only needed for SDR output.
+    apply_dovi(dovi);
 }
 
 thread_local! {
@@ -378,14 +406,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ACINEMA_NO_ACTIVATE=1 opens the window without taking keyboard focus,
     // so automated test runs don't steal the keyboard from other apps.
     let no_activate = std::env::var_os("ACINEMA_NO_ACTIVATE").is_some();
+    // ACINEMA_ONSCREEN=1: a test run on screen (still without focus), for
+    // checks that need the real desktop composition.
+    let offscreen = if std::env::var_os("ACINEMA_ONSCREEN").is_some() { (40, 40) } else { (-6000, 200) };
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("femtovg".into())
         // Test runs also open off-screen, out of the user's way (screenshots
         // of the window still work).
         .with_winit_window_attributes_hook(move |a| {
+            // Transparent surface: with real HDR output the video shows
+            // through from a native window underneath (see hdrwin).
+            let a = a.with_transparent(true);
             if no_activate {
-                a.with_active(false).with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(-6000, 200))
+                a.with_active(false).with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(offscreen.0, offscreen.1))
             } else {
                 a
             }
@@ -992,6 +1026,7 @@ fn player_back() {
     HIDE_TIMER.with(|t| t.stop());
     CLICK_TIMER.with(|t| t.stop());
     set_cursor_hidden(false);
+    hdrwin::leave();
     let position = with_ui_get(|ui| ui.get_position() as f64).unwrap_or(0.0);
     if position > 0.0 {
         track(position, false);
@@ -1077,7 +1112,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             // a saved stream proved it still works.
             // Only once frames of this file are really on screen (a few drawn,
             // not buffering), so no black gap shows between frame and video.
-            let drawn = video::NEW_FRAMES.load(std::sync::atomic::Ordering::Relaxed) >= 3;
+            let drawn = video::NEW_FRAMES.load(std::sync::atomic::Ordering::Relaxed) >= 3 || hdrwin::active();
             if t > 0.0
                 && drawn
                 && with_ui_get(|ui| !ui.get_loading() && !ui.get_buffering() && ui.global::<Home>().get_zoom_hold()).unwrap_or(false)
@@ -1144,6 +1179,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
         SubId(id) => with_ui(|ui| ui.set_subs_on(id != "no" && id != "false")),
         Tracks(t) => {
             apply_dovi(t.dovi_profile);
+            update_hdr_out();
             quality::set_audio_lang(t.audio_lang.as_deref());
             with_ui(|ui| {
             let rows = |v: &[tracks::Track]| {
@@ -1177,6 +1213,15 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             preview::set_buffer(secs, eof);
             throttle::on_buffer(if eof { 9999.0 } else { secs });
             set_cached_ranges(&ranges);
+        }
+        Transfer(t) => {
+            // Switching the output reopens the video, and the curve is
+            // briefly unknown then: keep the last one until a new one comes.
+            if t.is_empty() && hdrwin::active() {
+                return;
+            }
+            STATE.with(|s| s.borrow_mut().transfer = t);
+            update_hdr_out();
         }
         HwDec(name) => perf::set_hwdec(name),
         Dropped(n) => perf::set_dropped(n),

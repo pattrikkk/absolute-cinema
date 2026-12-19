@@ -1561,7 +1561,9 @@ export component AppWindow inherits Window {
     preferred-height: 880px;
     min-width: 900px;
     min-height: 580px;
-    background: root.page == 2 ? Media.scrim : Theme.surface;
+    // Transparent while mpv draws HDR video in a native window underneath.
+    in-out property <bool> hdr-out;
+    background: root.page == 2 ? (root.hdr-out ? transparent : Media.scrim) : Theme.surface;
     forward-focus: keys;
 
     // 0 = browse, 1 = details, 2 = player, 3 = settings

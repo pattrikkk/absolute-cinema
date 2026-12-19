@@ -807,3 +807,6 @@ msgstr "Steady frame rate"
 
 msgid "Kreslí okno stále pri frekvencii monitora, aby VRR (G-Sync, FreeSync) neblikalo. Mierne viac práce pre grafickú kartu."
 msgstr "Draws the window continuously at the monitor's refresh rate so VRR (G-Sync, FreeSync) doesn't flicker. Slightly more GPU work."
+
+msgid "HDR (vlastné okno, Direct3D 11)"
+msgstr "HDR (own window, Direct3D 11)"

@@ -97,11 +97,15 @@ fn check() {
     let on = std::env::var("ACINEMA_HDR").map(|v| v == "1").unwrap_or_else(|_| windows_hdr_on());
     if ON.swap(if on { 2 } else { 1 }, Ordering::Relaxed) != if on { 2 } else { 1 } {
         apply();
+        crate::update_hdr_out();
     }
 }
 
 /// mpv output encoding for the current mode (also called when mpv starts).
 pub fn apply() {
+    if crate::hdrwin::active() {
+        return;
+    }
     if let Some(p) = crate::ready_player() {
         p.set_property("target-trc", if is_on() { "srgb" } else { "auto" });
     }

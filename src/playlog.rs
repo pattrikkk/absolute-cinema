@@ -68,6 +68,10 @@ fn state_line() -> String {
     )
 }
 
+pub fn note(line: &str) {
+    write(line);
+}
+
 pub fn file_started(url: &str) {
     T.with(|t| *t.borrow_mut() = State { started: Some(Instant::now()), ..Default::default() });
     // Only the host: stream paths can carry access tokens.

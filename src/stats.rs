@@ -72,7 +72,13 @@ fn refresh() {
     rows.push(row(&t("Farby"), format!("{}{peak}{dovi}", dash(colors))));
     rows.push(row(
         &t("Výstup"),
-        if crate::hdr::is_on() { t("Windows HDR zapnuté · SDR obraz kódovaný pre sRGB").into() } else { t("SDR").into() },
+        if crate::hdrwin::active() {
+            t("HDR (vlastné okno, Direct3D 11)").into()
+        } else if crate::hdr::is_on() {
+            t("Windows HDR zapnuté · SDR obraz kódovaný pre sRGB").into()
+        } else {
+            t("SDR").into()
+        },
     ));
 
     // Audio.
