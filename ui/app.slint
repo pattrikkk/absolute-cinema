@@ -1559,8 +1559,8 @@ export component AppWindow inherits Window {
     // The saved choice: "" (default: the system's language), "en" or "sk".
     in-out property <string> language-setting;
     in-out property <bool> lang-menu-open;
-    property <length> lang-menu-x;
-    property <length> lang-menu-y;
+    in-out property <length> lang-menu-x;
+    in-out property <length> lang-menu-y;
     property <length> lang-menu-w;
     callback set-seed(color);
     callback set-seed-windows();
@@ -1725,9 +1725,20 @@ export component AppWindow inherits Window {
     callback save-tmdb-key(string);
     callback set-theme-mode(int);
     in property <int> download-limit;
-    in property <int> cache-index: 1;
-    callback set-download-limit(int);
-    callback set-cache-index(int);
+    in property <int> speed-unit;
+    in property <int> cache-unit;
+    in-out property <string> dl-text;
+    in-out property <string> cache-text;
+    in property <string> speed-error;
+    in property <string> cache-error;
+    // Open unit menu: 0 none, 1 download speed, 2 cache size.
+    in-out property <int> unit-menu;
+    callback speed-accepted(string);
+    callback cache-accepted(string);
+    // 0 Mb/s, 1 MB/s, 2 no limit, 3 save bandwidth.
+    callback pick-speed(int);
+    // 0 MB, 1 GB.
+    callback pick-cache-unit(int);
     callback snack-action-clicked();
     callback snack-closed();
     callback toggle-pause();
@@ -2377,14 +2388,23 @@ export component AppWindow inherits Window {
                         title: @tr("Sieť");
                         hint: @tr("Platí pre prehrávanie streamov.");
                     }
-                    SettingLabel { text: @tr("Rýchlosť sťahovania"); }
                     HorizontalLayout {
                         alignment: start;
-                        ButtonGroup {
+                        speed-field := TextField {
+                            width: 340px;
                             label: @tr("Rýchlosť sťahovania");
-                            options: [@tr("Bez limitu"), @tr("Šetriť linku"), "50 Mb/s", "20 Mb/s", "10 Mb/s"];
-                            selected: root.download-limit;
-                            select(i) => { root.set-download-limit(i); }
+                            clearable: false;
+                            text <=> root.dl-text;
+                            error: root.speed-error;
+                            action-text: root.speed-unit == 1 ? "MB/s" : "Mb/s";
+                            action-label: @tr("Jednotka a režim");
+                            action-open: root.unit-menu == 1;
+                            accepted(text) => { root.speed-accepted(text); }
+                            action => {
+                                root.lang-menu-x = self.absolute-position.x + self.width - 200px;
+                                root.lang-menu-y = self.absolute-position.y + 60px;
+                                root.unit-menu = root.unit-menu == 1 ? 0 : 1;
+                            }
                         }
                     }
                     Text {
@@ -2397,14 +2417,24 @@ export component AppWindow inherits Window {
                         font-size: Type.body-medium;
                         wrap: word-wrap;
                     }
-                    SettingLabel { text: @tr("Vyrovnávacia pamäť (na disku)"); }
                     HorizontalLayout {
                         alignment: start;
-                        ButtonGroup {
-                            label: @tr("Vyrovnávacia pamäť");
-                            options: ["80 MB", "160 MB", "400 MB", "1 GB"];
-                            selected: root.cache-index;
-                            select(i) => { root.set-cache-index(i); }
+                        padding-top: 8px;
+                        TextField {
+                            width: 340px;
+                            label: @tr("Vyrovnávacia pamäť (na disku)");
+                            clearable: false;
+                            text <=> root.cache-text;
+                            error: root.cache-error;
+                            action-text: root.cache-unit == 1 ? "GB" : "MB";
+                            action-label: @tr("Jednotka");
+                            action-open: root.unit-menu == 2;
+                            accepted(text) => { root.cache-accepted(text); }
+                            action => {
+                                root.lang-menu-x = self.absolute-position.x + self.width - 200px;
+                                root.lang-menu-y = self.absolute-position.y + 60px;
+                                root.unit-menu = root.unit-menu == 2 ? 0 : 2;
+                            }
                         }
                     }
                     Text {
@@ -2418,28 +2448,18 @@ export component AppWindow inherits Window {
                         title: @tr("Addony");
                         hint: @tr("Katalógy, detaily a zdroje cez otvorený Stremio addon protokol.");
                     }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        TextField {
-                            horizontal-stretch: 1;
-                            label: @tr("URL manifestu addonu");
-                            leading-icon: Icons.link;
-                            placeholder: @tr("https://…/manifest.json");
-                            error: root.addon-error;
-                            text <=> root.addon-input;
-                            accepted(text) => { root.install-addon(text); }
-                        }
-                        VerticalLayout {
-                            alignment: start;
-                            padding-top: 8px;
-                            Button {
-                                text: @tr("Nainštalovať");
-                                variant: 1;
-                                busy: root.addon-busy;
-                                enabled: root.addon-input != "";
-                                clicked => { root.install-addon(root.addon-input); }
-                            }
-                        }
+                    TextField {
+                        label: @tr("URL manifestu addonu");
+                        leading-icon: Icons.link;
+                        placeholder: @tr("https://…/manifest.json");
+                        error: root.addon-error;
+                        text <=> root.addon-input;
+                        action-icon: Icons.add;
+                        action-label: @tr("Nainštalovať");
+                        action-enabled: root.addon-input != "";
+                        action-busy: root.addon-busy;
+                        accepted(text) => { root.install-addon(text); }
+                        action => { root.install-addon(root.addon-input); }
                     }
                     if root.addons.length == 0 : Text {
                         text: @tr("Nie je nainštalovaný žiadny addon. Bez addonu s katalógom zostane Domov prázdny.");
@@ -2485,28 +2505,18 @@ export component AppWindow inherits Window {
                         title: @tr("Pluginy");
                         hint: @tr("Repozitáre JavaScript scraperov kompatibilné s Nuvio. Každý beží izolovane, s časovým limitom.");
                     }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        TextField {
-                            horizontal-stretch: 1;
-                            label: @tr("URL repozitára pluginov");
-                            leading-icon: Icons.link;
-                            placeholder: @tr("https://…/manifest.json");
-                            error: root.repo-error;
-                            text <=> root.repo-input;
-                            accepted(text) => { root.add-repo(text); }
-                        }
-                        VerticalLayout {
-                            alignment: start;
-                            padding-top: 8px;
-                            Button {
-                                text: @tr("Pridať");
-                                variant: 1;
-                                busy: root.repo-busy;
-                                enabled: root.repo-input != "";
-                                clicked => { root.add-repo(root.repo-input); }
-                            }
-                        }
+                    TextField {
+                        label: @tr("URL repozitára pluginov");
+                        leading-icon: Icons.link;
+                        placeholder: @tr("https://…/manifest.json");
+                        error: root.repo-error;
+                        text <=> root.repo-input;
+                        action-icon: Icons.add;
+                        action-label: @tr("Pridať");
+                        action-enabled: root.repo-input != "";
+                        action-busy: root.repo-busy;
+                        accepted(text) => { root.add-repo(text); }
+                        action => { root.add-repo(root.repo-input); }
                     }
                     if root.repos.length == 0 : Text {
                         text: @tr("Nie je pridaný žiadny repozitár pluginov.");
@@ -2800,7 +2810,7 @@ export component AppWindow inherits Window {
             // controls when they show. Grows in with a spring; corners
             // square up while pressed.
             skip-btn := Rectangle {
-                property <bool> show: root.skip-label != "" && root.error == "" && !root.next-visible;
+                property <bool> show: root.skip-label != "" && root.error == "" && !root.next-visible && !root.loading && !root.buffering;
                 property <float> k: self.show ? 1 : 0;
                 animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
                 visible: self.k > 0.01;
@@ -2808,7 +2818,8 @@ export component AppWindow inherits Window {
                 height: 56px;
                 width: skipbtn-row.preferred-width * self.k;
                 x: parent.width - 28px - skipbtn-row.preferred-width;
-                y: parent.height - (root.controls-visible ? 172px : 92px);
+                // Clear of the seek bar (its top is 128px from the bottom).
+                y: parent.height - (root.controls-visible ? 196px : 92px);
                 animate y { duration: Motion.spatial-default; easing: Easing.spatial-default; }
                 border-radius: skip-ta.pressed ? Shape.medium : self.height / 2;
                 animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
@@ -2863,7 +2874,7 @@ export component AppWindow inherits Window {
                 width: 400px;
                 height: next-col.preferred-height;
                 x: parent.width - self.width - 28px;
-                y: parent.height - self.height - (root.controls-visible ? 116px : 36px) + 24px * (1 - self.k);
+                y: parent.height - self.height - (root.controls-visible ? 140px : 36px) + 24px * (1 - self.k);
                 animate y { duration: Motion.spatial-default; easing: Easing.spatial-default; }
                 border-radius: Shape.extra-large;
                 background: Media.container;
@@ -3489,6 +3500,68 @@ export component AppWindow inherits Window {
                     text: "Slovenčina";
                     selected: root.language-setting == "sk";
                     clicked => { root.pick-language("sk"); }
+                }
+            }
+        }
+
+        // -------------------------------------------- Unit menu (settings)
+        // Under the arrow of a split field: units, and for the speed the two
+        // modes that need no number.
+        if root.unit-menu != 0 : TouchArea {
+            clicked => { root.unit-menu = 0; }
+            scroll-event(e) => {
+                root.unit-menu = 0;
+                reject
+            }
+        }
+        unit-menu := Rectangle {
+            property <float> k: root.unit-menu != 0 ? 1 : 0;
+            animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+            x: root.lang-menu-x;
+            y: root.lang-menu-y - 12px * (1 - self.k);
+            width: 200px;
+            height: unit-col.preferred-height;
+            opacity: min(1, self.k * 1.5);
+            visible: self.k > 0.01;
+            border-radius: Shape.large;
+            background: Theme.surface-container-high;
+            drop-shadow-blur: 10px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: #00000050;
+            accessible-role: AccessibleRole.list;
+            unit-col := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                if root.unit-menu == 1 : MenuItem {
+                    text: "Mb/s";
+                    selected: root.download-limit == 2 && root.speed-unit == 0;
+                    clicked => { root.pick-speed(0); root.unit-menu = 0; }
+                }
+                if root.unit-menu == 1 : MenuItem {
+                    text: "MB/s";
+                    selected: root.download-limit == 2 && root.speed-unit == 1;
+                    clicked => { root.pick-speed(1); root.unit-menu = 0; }
+                }
+                if root.unit-menu == 1 : Divider { }
+                if root.unit-menu == 1 : MenuItem {
+                    text: @tr("Bez limitu");
+                    selected: root.download-limit == 0;
+                    clicked => { root.pick-speed(2); root.unit-menu = 0; }
+                }
+                if root.unit-menu == 1 : MenuItem {
+                    text: @tr("Šetriť linku");
+                    selected: root.download-limit == 1;
+                    clicked => { root.pick-speed(3); root.unit-menu = 0; }
+                }
+                if root.unit-menu == 2 : MenuItem {
+                    text: "MB";
+                    selected: root.cache-unit == 0;
+                    clicked => { root.pick-cache-unit(0); root.unit-menu = 0; }
+                }
+                if root.unit-menu == 2 : MenuItem {
+                    text: "GB";
+                    selected: root.cache-unit == 1;
+                    clicked => { root.pick-cache-unit(1); root.unit-menu = 0; }
                 }
             }
         }

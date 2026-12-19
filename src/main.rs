@@ -501,6 +501,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.invoke_scroll_settings_to_end();
             }),
             "settings" => with_ui(|ui| ui.invoke_open_settings()),
+            "unit-menu" => with_ui(|ui| {
+                ui.invoke_open_settings();
+                ui.set_lang_menu_x(560.0);
+                ui.set_lang_menu_y(660.0);
+                ui.set_unit_menu(1);
+            }),
             "lang-menu" => with_ui(|ui| {
                 ui.invoke_open_settings();
                 ui.invoke_open_language_menu();

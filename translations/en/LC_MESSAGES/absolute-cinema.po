@@ -783,3 +783,15 @@ msgstr "Buffer (on disk)"
 
 msgid "Koľko videa dopredu sa môže stiahnuť. Väčšia pamäť prečká výpadky siete, ale zaberie viac miesta na disku počas prehrávania."
 msgstr "How much video may be downloaded ahead. A bigger buffer rides out network drops but takes more disk space while playing."
+
+msgid "Jednotka a režim"
+msgstr "Unit and mode"
+
+msgid "Jednotka"
+msgstr "Unit"
+
+msgid "Zadaj číslo, napr. 25"
+msgstr "Enter a number, e.g. 25"
+
+msgid "Zadaj číslo, napr. 400"
+msgstr "Enter a number, e.g. 400"

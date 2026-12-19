@@ -34,21 +34,51 @@ thread_local! {
 }
 
 pub fn install(ui: &crate::AppWindow) {
-    {
-        let s = store::get();
-        ui.set_download_limit(s.download_limit);
-        let mb = if s.cache_mb == 0 { 160 } else { s.cache_mb };
-        ui.set_cache_index(store::CACHE_CHOICES.iter().position(|c| *c == mb).unwrap_or(1) as i32);
-    }
-    ui.on_set_download_limit(|i| {
-        store::update(|s| s.download_limit = i);
-        crate::throttle::apply_settings();
-        with_ui(|ui| ui.set_download_limit(i));
+    show_network(ui);
+    ui.on_speed_accepted(|text| {
+        match number(&text) {
+            Some(v) if v > 0.0 => {
+                store::update(|s| {
+                    let per_unit = if s.download_unit == 1 { 8000.0 } else { 1000.0 };
+                    s.download_limit = 2;
+                    s.download_kbps = (v * per_unit).clamp(500.0, 10_000_000.0) as u64;
+                });
+                network_changed(None, None);
+            }
+            // The mode's own name (unchanged text) is fine.
+            _ if text.trim() == speed_text(&store::snapshot()) => network_changed(None, None),
+            _ => network_changed(Some(crate::i18n::t("Zadaj číslo, napr. 25").into()), None),
+        }
     });
-    ui.on_set_cache_index(|i| {
-        store::update(|s| s.cache_mb = store::CACHE_CHOICES.get(i as usize).copied().unwrap_or(160));
-        crate::throttle::apply_settings();
-        with_ui(|ui| ui.set_cache_index(i));
+    ui.on_pick_speed(|i| {
+        store::update(|s| match i {
+            0 | 1 => {
+                s.download_unit = i;
+                if s.download_limit != 2 {
+                    s.download_limit = 2;
+                    if s.download_kbps == 0 {
+                        s.download_kbps = 50_000;
+                    }
+                }
+            }
+            2 => s.download_limit = 0,
+            _ => s.download_limit = 1,
+        });
+        network_changed(None, None);
+    });
+    ui.on_cache_accepted(|text| match number(&text) {
+        Some(v) if v > 0.0 => {
+            store::update(|s| {
+                let mb = if s.cache_unit == 1 { v * 1000.0 } else { v };
+                s.cache_mb = mb.clamp(50.0, 20_000.0).round() as u32;
+            });
+            network_changed(None, None);
+        }
+        _ => network_changed(None, Some(crate::i18n::t("Zadaj číslo, napr. 400").into())),
+    });
+    ui.on_pick_cache_unit(|i| {
+        store::update(|s| s.cache_unit = i);
+        network_changed(None, None);
     });
     // The expand button is hidden for now, so the rail always starts collapsed.
     ui.set_rail_expanded(false);
@@ -268,6 +298,46 @@ pub fn refresh() {
     with_ui(|ui| {
         ui.set_addons(ModelRc::from(Rc::new(VecModel::from(addons))));
         ui.set_repos(ModelRc::from(Rc::new(VecModel::from(repos))));
+    });
+}
+
+/// A number typed by hand ("25", "2,5", "1.5 GB").
+fn number(text: &str) -> Option<f64> {
+    let t: String = text.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
+    t.replace(',', ".").parse().ok()
+}
+
+fn trim_num(v: f64) -> String {
+    let s = format!("{v:.1}");
+    s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
+}
+
+fn speed_text(s: &store::Settings) -> String {
+    match s.download_limit {
+        0 => crate::i18n::t("Bez limitu").into(),
+        1 => crate::i18n::t("Šetriť linku").into(),
+        _ => trim_num(s.download_kbps as f64 / if s.download_unit == 1 { 8000.0 } else { 1000.0 }),
+    }
+}
+
+fn show_network(ui: &crate::AppWindow) {
+    let s = store::snapshot();
+    ui.set_download_limit(s.download_limit);
+    ui.set_speed_unit(s.download_unit);
+    ui.set_cache_unit(s.cache_unit);
+    ui.set_dl_text(speed_text(&s).into());
+    let mb = if s.cache_mb == 0 { 160 } else { s.cache_mb } as f64;
+    ui.set_cache_text(if s.cache_unit == 1 { trim_num(mb / 1000.0) } else { trim_num(mb) }.into());
+}
+
+fn network_changed(speed_error: Option<String>, cache_error: Option<String>) {
+    crate::throttle::apply_settings();
+    with_ui(|ui| {
+        if speed_error.is_none() && cache_error.is_none() {
+            show_network(ui);
+        }
+        ui.set_speed_error(speed_error.unwrap_or_default().into());
+        ui.set_cache_error(cache_error.unwrap_or_default().into());
     });
 }
 

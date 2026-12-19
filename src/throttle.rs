@@ -24,16 +24,13 @@ pub fn set_rate(bytes_per_sec: u64) {
     RATE.store(bytes_per_sec, Ordering::Relaxed);
 }
 
-/// Mbit/s of the fixed download limits (index = `Settings::download_limit`).
-const FIXED_MBIT: [u64; 5] = [0, 0, 50, 20, 10];
-
 /// The cache size and speed limit from the settings, for the player.
 pub fn apply_settings() {
-    let (limit, cache) = {
+    let (limit, kbps, cache) = {
         let s = crate::store::get();
-        (s.download_limit, if s.cache_mb == 0 { 160 } else { s.cache_mb })
+        (s.download_limit, s.download_kbps, if s.cache_mb == 0 { 160 } else { s.cache_mb })
     };
-    set_rate(FIXED_MBIT.get(limit as usize).copied().unwrap_or(0) * 125_000);
+    set_rate(if limit == 2 { kbps * 1000 / 8 } else { 0 });
     if let Some(p) = crate::ready_player() {
         p.set_property("demuxer-max-bytes", &format!("{cache}MiB"));
         p.set_property("demuxer-max-back-bytes", &format!("{}MiB", (cache / 4).max(10)));

@@ -898,7 +898,17 @@ export component TextField inherits VerticalLayout {
     // Surface the field sits on; the container is drawn one step above it.
     in property <color> container: Theme.surface;
     in-out property <string> text <=> input.text;
+    // Trailing action joined to the field (M3 Expressive split button):
+    // a unit with a dropdown arrow, or an icon such as "+".
+    in property <string> action-text;
+    in property <string> action-icon;
+    in property <string> action-label;
+    in property <bool> action-open;
+    in property <bool> action-enabled: true;
+    in property <bool> action-busy;
     callback accepted(string);
+    callback action();
+    property <bool> has-action: root.action-text != "" || root.action-icon != "";
     property <bool> focused: input.has-focus;
     property <bool> floated: root.focused || root.text != "";
     property <bool> revealed;
@@ -913,17 +923,29 @@ export component TextField inherits VerticalLayout {
         input.focus();
     }
 
+    HorizontalLayout {
+    spacing: 2px;
     box := Rectangle {
         height: 56px;
-        border-radius: root.focused ? self.height / 2 : Shape.large;
-        animate border-radius { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+        horizontal-stretch: 1;
+        property <length> outer: root.focused ? self.height / 2 : Shape.large;
+        // The side joined to the action stays small (split button seam).
+        property <length> inner: root.has-action ? 6px : self.outer;
+        animate outer { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+        border-top-left-radius: self.outer;
+        border-bottom-left-radius: self.outer;
+        border-top-right-radius: self.inner;
+        border-bottom-right-radius: self.inner;
         background: !root.enabled ? Theme.on-surface.with-alpha(0.04)
             : root.container == Theme.surface-container-high ? Theme.surface-container-highest
             : Theme.surface-container-high;
         border-width: root.has-error ? 2px : root.focused ? 2px : 0px;
         border-color: root.has-error ? Theme.error : Theme.primary;
         Rectangle {
-            border-radius: parent.border-radius;
+            border-top-left-radius: parent.border-top-left-radius;
+            border-bottom-left-radius: parent.border-bottom-left-radius;
+            border-top-right-radius: parent.border-top-right-radius;
+            border-bottom-right-radius: parent.border-bottom-right-radius;
             background: Theme.on-surface.with-alpha(box-ta.has-hover && !root.focused && root.enabled ? State.hover : 0);
         }
 
@@ -1039,6 +1061,77 @@ export component TextField inherits VerticalLayout {
             icon: Icons.error;
             color: Theme.error;
         }
+    }
+    if root.has-action : act := Rectangle {
+        property <bool> live: root.action-enabled && root.enabled && !root.action-busy;
+        // Inner corners round out while pressed or open (shape morph).
+        property <length> inner: act-ta.pressed || root.action-open ? 16px : 6px;
+        animate inner { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+        property <color> content: self.live || root.action-busy ? Theme.on-primary-container : Theme.on-surface.with-alpha(State.disabled-content);
+        height: 56px;
+        // Units get one width, so fields stacked under each other line up.
+        width: max(root.action-text != "" ? 104px : 56px, act-row.preferred-width);
+        border-top-left-radius: self.inner;
+        border-bottom-left-radius: self.inner;
+        border-top-right-radius: self.height / 2;
+        border-bottom-right-radius: self.height / 2;
+        background: self.live || root.action-busy ? Theme.primary-container : Theme.on-surface.with-alpha(State.disabled-container);
+        animate background { duration: Motion.effects-fast; }
+        accessible-role: AccessibleRole.button;
+        accessible-label: root.action-label;
+        accessible-value: root.action-text;
+        accessible-expanded: root.action-open;
+        accessible-enabled: self.live;
+        accessible-action-default => { if self.live { root.action(); } }
+        Rectangle {
+            border-top-left-radius: parent.border-top-left-radius;
+            border-bottom-left-radius: parent.border-bottom-left-radius;
+            border-top-right-radius: parent.border-top-right-radius;
+            border-bottom-right-radius: parent.border-bottom-right-radius;
+            background: parent.content.with-alpha(act-ta.has-hover && parent.live ? State.hover : 0);
+        }
+        Ripple {
+            border-radius: parent.inner;
+            pressed: act-ta.pressed && parent.live;
+            px: act-ta.pressed-x;
+            py: act-ta.pressed-y;
+            tint: parent.content;
+        }
+        act-row := HorizontalLayout {
+            padding-left: root.action-text != "" ? 16px : 16px;
+            padding-right: root.action-text != "" ? 14px : 16px;
+            spacing: 6px;
+            alignment: center;
+            if root.action-text != "" : Text {
+                text: root.action-text;
+                color: act.content;
+                font-size: Type.label-large;
+                font-weight: Type.medium;
+                vertical-alignment: center;
+            }
+            if root.action-busy : VerticalLayout {
+                alignment: center;
+                CircularProgress {
+                    size: 22px;
+                    thickness: 3px;
+                    tint: Theme.on-primary-container;
+                }
+            }
+            if !root.action-busy : Icon {
+                y: (parent.height - self.height) / 2;
+                icon: root.action-icon != "" ? root.action-icon : root.action-open ? Icons.arrow-up : Icons.arrow-down;
+                color: act.content;
+            }
+        }
+        act-ta := TouchArea {
+            mouse-cursor: parent.live ? MouseCursor.pointer : MouseCursor.default;
+            clicked => {
+                if parent.live {
+                    root.action();
+                }
+            }
+        }
+    }
     }
     if root.has-error || root.supporting != "" : HorizontalLayout {
         padding-left: 16px;

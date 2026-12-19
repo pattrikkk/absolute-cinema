@@ -27,13 +27,30 @@ pub struct Settings {
     /// Set once the default addons were installed, so removing them sticks.
     pub initialized: bool,
     /// Download speed: 0 = no limit, 1 = save bandwidth (paced to the
-    /// video's bitrate once a minute is buffered), 2/3/4 = 50/20/10 Mbit/s.
+    /// video's bitrate once a minute is buffered), 2 = `download_kbps`.
     pub download_limit: i32,
+    /// The fixed limit in kilobits per second.
+    pub download_kbps: u64,
+    /// Unit the limit is shown in: 0 = Mb/s, 1 = MB/s.
+    pub download_unit: i32,
     /// Read-ahead cache on disk in MB (0 = the default, 160).
     pub cache_mb: u32,
+    /// Unit the cache is shown in: 0 = MB, 1 = GB.
+    pub cache_unit: i32,
 }
 
-pub const CACHE_CHOICES: [u32; 4] = [80, 160, 400, 1000];
+impl Settings {
+    /// Settings saved by 0.2.0 kept the fixed limits as 2/3/4 = 50/20/10 Mbit/s.
+    fn migrate(mut self) -> Self {
+        match self.download_limit {
+            2 if self.download_kbps == 0 => self.download_kbps = 50_000,
+            3 => (self.download_limit, self.download_kbps) = (2, 20_000),
+            4 => (self.download_limit, self.download_kbps) = (2, 10_000),
+            _ => {}
+        }
+        self
+    }
+}
 
 pub fn data_dir() -> PathBuf {
     // ACINEMA_DATA_DIR: a separate profile, so test runs never touch the user's.
@@ -57,7 +74,7 @@ fn read_file() -> Option<Settings> {
 
 fn cell() -> &'static Mutex<Settings> {
     static CELL: OnceLock<Mutex<Settings>> = OnceLock::new();
-    CELL.get_or_init(|| Mutex::new(read_file().unwrap_or_default()))
+    CELL.get_or_init(|| Mutex::new(read_file().unwrap_or_default().migrate()))
 }
 
 pub fn get() -> MutexGuard<'static, Settings> {
