@@ -1563,7 +1563,8 @@ export component AppWindow inherits Window {
     min-height: 580px;
     // Transparent while mpv draws HDR video in a native window underneath.
     in-out property <bool> hdr-out;
-    background: root.page == 2 ? (root.hdr-out ? transparent : Media.scrim) : Theme.surface;
+    // rgb(1, 2, 3) is the color key of the HDR video window (hdrwin.rs).
+    background: root.page == 2 ? (root.hdr-out ? #010203 : Media.scrim) : Theme.surface;
     forward-focus: keys;
 
     // 0 = browse, 1 = details, 2 = player, 3 = settings
@@ -3061,11 +3062,13 @@ export component AppWindow inherits Window {
                 Rectangle {
                     y: 0;
                     height: 112px;
+                    visible: !root.hdr-out;
                     background: @linear-gradient(180deg, Media.scrim.with-alpha(0.7) 0%, Media.scrim.with-alpha(0) 100%);
                 }
                 Rectangle {
                     y: parent.height - 220px;
                     height: 220px;
+                    visible: !root.hdr-out;
                     background: @linear-gradient(0deg, Media.scrim.with-alpha(0.85) 0%, Media.scrim.with-alpha(0) 100%);
                 }
                 b-back := IconButton {

@@ -67,6 +67,9 @@ unsafe extern "system" {
     fn ClientToScreen(h: Hwnd, p: *mut Point) -> i32;
     fn ShowWindow(h: Hwnd, cmd: i32) -> i32;
     fn IsIconic(h: Hwnd) -> i32;
+    fn GetWindowLongPtrW(h: Hwnd, i: i32) -> isize;
+    fn SetWindowLongPtrW(h: Hwnd, i: i32, v: isize) -> isize;
+    fn SetLayeredWindowAttributes(h: Hwnd, key: u32, alpha: u8, flags: u32) -> i32;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -99,6 +102,15 @@ const WM_NCHITTEST: u32 = 0x0084;
 const HTTRANSPARENT: isize = -1;
 const BLACK_BRUSH: i32 = 4;
 const SUBCLASS_ID: usize = 0xAC1E;
+const GWL_EXSTYLE: i32 = -20;
+const WS_EX_LAYERED: isize = 0x0008_0000;
+const LWA_COLORKEY: u32 = 0x1;
+/// The app window paints exactly this color where the video should show
+/// (`Media.hdr-key` in the UI, rgb(1, 2, 3)); DWM leaves those pixels out.
+/// A color key instead of the alpha channel: per-pixel alpha of an OpenGL
+/// window (DWM blur-behind) is not composed when Windows HDR is on, the
+/// window then covers the video in black.
+const KEY: u32 = 0x0003_0201;
 
 static VIDEO: AtomicIsize = AtomicIsize::new(0);
 static APP: AtomicIsize = AtomicIsize::new(0);
@@ -220,7 +232,12 @@ pub fn enter() {
     };
     VIDEO.store(video, Ordering::Relaxed);
     APP.store(app, Ordering::Relaxed);
-    unsafe { SetWindowSubclass(app, app_proc, SUBCLASS_ID, 0) };
+    unsafe {
+        SetWindowSubclass(app, app_proc, SUBCLASS_ID, 0);
+        let ex = GetWindowLongPtrW(app, GWL_EXSTYLE);
+        SetWindowLongPtrW(app, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(app, KEY, 255, LWA_COLORKEY);
+    }
     sync();
     ACTIVE.store(true, Ordering::Relaxed);
     crate::with_ui(|ui| ui.set_hdr_out(true));
@@ -262,6 +279,8 @@ pub fn leave() {
     unsafe {
         if app != 0 {
             RemoveWindowSubclass(app, app_proc, SUBCLASS_ID);
+            let ex = GetWindowLongPtrW(app, GWL_EXSTYLE);
+            SetWindowLongPtrW(app, GWL_EXSTYLE, ex & !WS_EX_LAYERED);
         }
         if video != 0 {
             ShowWindow(video, SW_HIDE);
