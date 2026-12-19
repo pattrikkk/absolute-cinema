@@ -1263,9 +1263,17 @@ component ItemText inherits VerticalLayout {
 
 // ------------------------------------------------------------------ Player
 
+// A stretch of the video that is already downloaded (seconds).
+export struct TimeRange {
+    start: float,
+    end: float,
+}
+
 component SeekBar inherits Rectangle {
     in property <float> position;
     in property <float> duration;
+    // Downloaded stretches, drawn as a lighter track (like YouTube's grey bar).
+    in property <[TimeRange]> cached;
     // Frame for the hovered time, rendered by a second mpv instance.
     in property <image> preview;
     in property <float> preview-time: -1;
@@ -1273,6 +1281,9 @@ component SeekBar inherits Rectangle {
     property <bool> has-frame: root.preview.width > 0 && root.preview-time >= 0;
     callback seek(float);
     callback hover(float);
+    // While dragging: the video follows the pointer (fast keyframe seeks);
+    // releasing seeks exactly.
+    callback scrub(float);
     height: 32px;
     accessible-role: slider;
     accessible-label: @tr("Pozícia");
@@ -1290,6 +1301,18 @@ component SeekBar inherits Rectangle {
         height: root.hovered ? 6px : 4px;
         border-radius: self.height / 2;
         background: Media.track;
+    }
+    // Buffered stretches ahead of the handle.
+    for r in root.cached : Rectangle {
+        property <length> x0: max(root.width * root.frac + 6px, root.duration > 0 ? root.width * r.start / root.duration : 0px);
+        property <length> x1: root.duration > 0 ? min(root.width, root.width * r.end / root.duration) : 0px;
+        x: self.x0;
+        y: (root.height - self.height) / 2;
+        width: max(0px, self.x1 - self.x0);
+        visible: self.width > 1px;
+        height: root.hovered ? 6px : 4px;
+        border-radius: self.height / 2;
+        background: Media.on-surface.with-alpha(0.45);
     }
     Rectangle {
         x: 0;
@@ -1309,6 +1332,9 @@ component SeekBar inherits Rectangle {
         animate height { duration: Motion.short2; }
     }
     changed hover-frac => {
+        if ta.pressed && root.duration > 0 {
+            root.scrub(root.hover-frac * root.duration);
+        }
         if ta.has-hover && root.duration > 0 {
             root.hover(root.hover-frac * root.duration);
         }
@@ -1658,6 +1684,8 @@ export component AppWindow inherits Window {
     in property <image> seek-preview;
     in property <float> seek-preview-time: -1;
     callback seek-hover(float);
+    callback seek-scrub(float);
+    in property <[TimeRange]> cached-ranges;
     in-out property <bool> controls-visible: true;
     out property <bool> controls-hovered: seek.hovered || vol.hovered || b-back.hovered || b-play.hovered
         || b-rew.hovered || b-fwd.hovered || b-fs.hovered || b-mute.hovered || b-cc.hovered || b-speed.hovered
@@ -2870,7 +2898,9 @@ export component AppWindow inherits Window {
                     duration: root.duration;
                     preview: root.seek-preview;
                     preview-time: root.seek-preview-time;
+                    cached: root.cached-ranges;
                     seek(t) => { root.seek-to(t); }
+                    scrub(t) => { root.seek-scrub(t); }
                     hover(t) => { root.seek-hover(t); }
                 }
                 // Volume: an Expressive slider on a panel joined to the top of the

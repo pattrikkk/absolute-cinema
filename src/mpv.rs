@@ -203,7 +203,8 @@ pub enum PlayerEvent {
     Tracks(crate::tracks::Tracks),
     /// The read-ahead cache: bytes held, seconds ahead, whether it reached
     /// the end of the file.
-    Cache { bytes: u64, secs: f64, eof: bool },
+    /// Downloaded stretches (seconds) come with it, for the seek bar.
+    Cache { bytes: u64, secs: f64, eof: bool, ranges: Vec<(f64, f64)> },
     HwDec(String),
     /// The file's chapters as JSON ([{title, time}, …]).
     Chapters(String),
@@ -429,6 +430,10 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
                     bytes: v["total-bytes"].as_u64().unwrap_or(0),
                     secs: v["cache-duration"].as_f64().unwrap_or(0.0),
                     eof: v["eof"].as_bool().unwrap_or(false),
+                    ranges: v["seekable-ranges"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|r| Some((r["start"].as_f64()?, r["end"].as_f64()?))).collect())
+                        .unwrap_or_default(),
                 })
             }
             ("chapter-list", FORMAT_STRING) => {

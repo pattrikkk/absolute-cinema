@@ -136,9 +136,32 @@ fn apply_dovi(profile: Option<i64>) {
     }
 }
 
+thread_local! {
+    static CACHED: std::rc::Rc<slint::VecModel<TimeRange>> = std::rc::Rc::new(slint::VecModel::default());
+    static LAST_SCRUB: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Shows the downloaded stretches on the seek bar (rounded to half a
+/// second, so the model only changes when the bar would).
+fn set_cached_ranges(ranges: &[(f64, f64)]) {
+    use slint::Model;
+    let rows: Vec<TimeRange> = ranges
+        .iter()
+        .map(|(a, b)| TimeRange { start: ((a * 2.0).floor() / 2.0) as f32, end: ((b * 2.0).ceil() / 2.0) as f32 })
+        .collect();
+    CACHED.with(|m| {
+        if m.iter().collect::<Vec<_>>() != rows {
+            m.set_vec(rows);
+        }
+    });
+}
+
+/// Seeks to exactly `t` (decodes from the keyframe before it), like a
+/// click on YouTube's bar: the frame shown is the one at that time.
 pub fn seek_to(t: f64) {
+    LAST_SCRUB.with(|l| l.set(None));
     if let Some(p) = ready_player() {
-        let _ = p.command(&["seek", &format!("{t:.3}"), "absolute"]);
+        let _ = p.command(&["seek", &format!("{t:.3}"), "absolute+exact"]);
     }
     with_ui(|ui| ui.set_position(t as f32));
     show_controls();
@@ -604,9 +627,23 @@ fn wire_callbacks(ui: &AppWindow) {
         show_controls();
     });
     ui.on_seek_to(|t| seek_to(t as f64));
+    CACHED.with(|m| ui.set_cached_ranges(slint::ModelRc::from(m.clone())));
+    // Dragging the bar: keyframe seeks (fast) at most every 80 ms, so the
+    // picture follows the pointer; the release then seeks exactly.
+    ui.on_seek_scrub(|t| {
+        let due = LAST_SCRUB.with(|l| l.get().is_none_or(|x| x.elapsed() >= Duration::from_millis(80)));
+        if !due {
+            return;
+        }
+        LAST_SCRUB.with(|l| l.set(Some(Instant::now())));
+        if let Some(p) = ready_player() {
+            let _ = p.command(&["seek", &format!("{t:.3}"), "absolute+keyframes"]);
+        }
+        show_controls();
+    });
     ui.on_seek_relative(|d| {
         if let Some(p) = ready_player() {
-            let _ = p.command(&["seek", &format!("{d}"), "relative"]);
+            let _ = p.command(&["seek", &format!("{d}"), "relative+exact"]);
         }
         show_controls();
     });
@@ -762,6 +799,7 @@ pub fn play(stream: addons::Stream, title: String) {
         }
     });
     show_controls();
+    set_cached_ranges(&[]);
     upnext::start(STATE.with(|s| s.borrow().playing.clone()));
     let start = STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| history::resume_point(&e.video_id)));
     // The thumbnail strip on disk belongs to the video, not to one stream URL.
@@ -997,9 +1035,10 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             SUB_ROWS.with(|m| update_rows(m, rows(&t.subs)));
             })
         }
-        Cache { bytes, secs, eof } => {
+        Cache { bytes, secs, eof, ranges } => {
             perf::set_cache(bytes);
             preview::set_buffer(secs, eof);
+            set_cached_ranges(&ranges);
         }
         HwDec(name) => perf::set_hwdec(name),
         Dropped(n) => perf::set_dropped(n),

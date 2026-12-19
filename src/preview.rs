@@ -35,6 +35,8 @@ const IDLE: Duration = Duration::from_secs(10);
 /// The strip is only built while the main stream has this much read ahead
 /// (or is cached to the end), so it never competes with playback.
 const MIN_AHEAD: f64 = 15.0;
+/// How long the pointer must rest before the exact frame is decoded.
+const REST: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Default)]
 pub struct Source {
@@ -467,7 +469,7 @@ fn run(source: &Source, shared: &Arc<(Mutex<Shared>, Condvar)>, deliver: &Delive
         }
         let started = Instant::now();
         let (w, h) = if for_strip { (STRIP_W, STRIP_H) } else { (WIDTH, HEIGHT) };
-        let Some(pixels) = grab(&inst, t, w, h, shared) else {
+        let Some(pixels) = grab(&inst, t, w, h, false, shared) else {
             // A strip frame that failed on its own (not cut short by a
             // hover) is skipped rather than retried forever.
             let cut = {
@@ -503,6 +505,22 @@ fn run(source: &Source, shared: &Arc<(Mutex<Shared>, Condvar)>, deliver: &Delive
             eprintln!("[preview] {t:.1}s ready in {} ms", started.elapsed().as_millis());
         }
         deliver(t, pixels);
+        // The pointer rests: refine to the exact frame at `t` (decoded from
+        // the keyframe on), so the preview shows what a click would land on.
+        let rested = {
+            let s = lock.lock().unwrap();
+            let (s, _) = cv.wait_timeout_while(s, REST, |s| !s.stop && s.wanted.is_none()).unwrap();
+            !s.stop && s.wanted.is_none()
+        };
+        if rested {
+            let started = Instant::now();
+            if let Some(px) = grab(&inst, t, WIDTH, HEIGHT, true, shared) {
+                if crate::smoke() || std::env::var_os("ACINEMA_PREVIEW_DUMP").is_some() {
+                    eprintln!("[preview] {t:.1}s exact in {} ms", started.elapsed().as_millis());
+                }
+                deliver(t, px);
+            }
+        }
     }
     // Detach the callback before `inst` frees the render context.
     unsafe { (api.render_context_set_update_callback)(inst.render, None, std::ptr::null_mut()) };
@@ -512,10 +530,10 @@ fn run(source: &Source, shared: &Arc<(Mutex<Shared>, Condvar)>, deliver: &Delive
 
 /// Seeks to the keyframe nearest `t` and renders it at `w`×`h`. Gives up
 /// (None) when a newer hover arrives first or the preview is stopped.
-fn grab(inst: &Instance, t: f64, w: u32, h: u32, shared: &(Mutex<Shared>, Condvar)) -> Option<Pixels> {
+fn grab(inst: &Instance, t: f64, w: u32, h: u32, exact: bool, shared: &(Mutex<Shared>, Condvar)) -> Option<Pixels> {
     let api = inst.api;
     let (lock, cv) = shared;
-    inst.command(&["seek", &format!("{t:.3}"), "absolute+keyframes"]);
+    inst.command(&["seek", &format!("{t:.3}"), if exact { "absolute+exact" } else { "absolute+keyframes" }]);
     // The seek is done once mpv restarts playback (paused) at the new spot;
     // frame updates before that still show the old position.
     if !inst.wait_for(EVENT_PLAYBACK_RESTART, Duration::from_secs(6), shared) {
