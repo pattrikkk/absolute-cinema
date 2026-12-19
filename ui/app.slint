@@ -1685,6 +1685,10 @@ export component AppWindow inherits Window {
     in property <float> seek-preview-time: -1;
     callback seek-hover(float);
     callback seek-scrub(float);
+    in property <[TrackItem]> quality-items;
+    in property <string> quality-status;
+    callback quality-open();
+    callback quality-pick(int);
     in property <[TimeRange]> cached-ranges;
     in-out property <bool> controls-visible: true;
     out property <bool> controls-hovered: seek.hovered || vol.hovered || b-back.hovered || b-play.hovered
@@ -2948,20 +2952,25 @@ export component AppWindow inherits Window {
                     // Anchored above the button that opened it.
                     property <length> anchor: root.track-menu == 1
                         ? b-audio.absolute-position.x - parent.absolute-position.x + b-audio.width / 2
+                        : root.track-menu == 3
+                        ? b-gear.absolute-position.x - parent.absolute-position.x + b-gear.width / 2
                         : b-cc.absolute-position.x - parent.absolute-position.x + b-cc.width / 2;
                     property <length> lift: root.track-menu != 0 ? 0px : 24px;
                     animate lift { duration: Motion.spatial-default; easing: Easing.spatial-default; }
                     x: clamp(self.anchor - self.width / 2, 24px, parent.width - 24px - self.width);
                     y: seek.y - 8px - self.height + self.lift;
                     open: root.track-menu != 0 && root.controls-visible;
-                    title: root.track-menu == 1 ? @tr("Zvuková stopa") : @tr("Titulky");
-                    items: root.track-menu == 1 ? root.audio-tracks : root.sub-tracks;
+                    title: root.track-menu == 1 ? @tr("Zvuková stopa") : root.track-menu == 3 ? @tr("Kvalita") : @tr("Titulky");
+                    items: root.track-menu == 1 ? root.audio-tracks : root.track-menu == 3 ? root.quality-items : root.sub-tracks;
+                    status: root.track-menu == 3 ? root.quality-status : "";
                     offset: root.track-menu == 2;
                     delay-text: root.sub-delay-text;
                     delay-zero: root.sub-delay-zero;
                     pick(id) => {
                         if root.track-menu == 1 {
                             root.select-audio(id);
+                        } else if root.track-menu == 3 {
+                            root.quality-pick(id);
                         } else {
                             root.select-sub(id);
                         }
@@ -3096,6 +3105,24 @@ export component AppWindow inherits Window {
                                     label: @tr("Rýchlosť prehrávania: ") + root.speed-text;
                                     tip-above: true;
                                     clicked => { root.cycle-speed(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                b-gear := IconButton {
+                                    icon: root.track-menu == 3 ? Icons.settings-fill : Icons.settings;
+                                    selected: root.track-menu == 3;
+                                    media: true;
+                                    label: @tr("Kvalita");
+                                    tip-above: true;
+                                    clicked => {
+                                        if root.track-menu == 3 {
+                                            root.track-menu = 0;
+                                        } else {
+                                            root.track-menu = 3;
+                                            root.quality-open();
+                                        }
+                                    }
                                 }
                             }
                             VerticalLayout {

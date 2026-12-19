@@ -13,6 +13,12 @@ pub struct Info {
     pub tags: String,
     /// File size as written by the addon, e.g. "4.45 GB".
     pub size: String,
+    /// Audio languages the text names (two-letter codes, "multi" for
+    /// multi-language releases), from flags and words like "CZ" or "Slovak".
+    /// Languages named only as subtitles ("CZ titulky") are left out.
+    pub langs: Vec<&'static str>,
+    /// HDR10, HDR10+, HDR or Dolby Vision.
+    pub hdr: bool,
 }
 
 pub fn parse(title: &str, detail: &str) -> Info {
@@ -75,7 +81,77 @@ pub fn parse(title: &str, detail: &str) -> Info {
         tags.push("5.1");
     }
 
-    Info { quality: quality.into(), bucket, tags: tags.join(" · "), size: size(&text) }
+    let hdr = tags.iter().any(|t| t.starts_with("HDR") || *t == "DV");
+    Info { quality: quality.into(), bucket, tags: tags.join(" · "), size: size(&text), langs: langs(&text), hdr }
+}
+
+/// Two-letter code for a language word, flag country or track code.
+pub fn lang_code(word: &str) -> Option<&'static str> {
+    Some(match word.to_lowercase().as_str() {
+        "sk" | "slo" | "slk" | "svk" | "slovak" | "slovensky" | "slovenský" | "slovenčina" | "slovencina" => "sk",
+        "cz" | "cs" | "cze" | "ces" | "czech" | "cesky" | "česky" | "český" | "čeština" | "cestina" => "cs",
+        "en" | "eng" | "english" | "gb" | "us" | "uk-en" => "en",
+        "de" | "ger" | "deu" | "german" | "deutsch" | "at" => "de",
+        "hu" | "hun" | "hungarian" | "magyar" => "hu",
+        "pl" | "pol" | "polish" | "polski" => "pl",
+        "fr" | "fre" | "fra" | "french" | "francais" | "français" => "fr",
+        "es" | "spa" | "spanish" | "espanol" | "español" | "latino" | "mx" => "es",
+        "it" | "ita" | "italian" | "italiano" => "it",
+        "ru" | "rus" | "russian" => "ru",
+        "ua" | "ukr" | "ukrainian" => "uk",
+        "pt" | "por" | "portuguese" | "br" => "pt",
+        "multi" | "dual" | "multi-audio" => "multi",
+        _ => return None,
+    })
+}
+
+fn langs(text: &str) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    let mut add = |l: &'static str| {
+        if !out.contains(&l) {
+            out.push(l);
+        }
+    };
+    // Flags: two regional indicator symbols spell the country.
+    let chars: Vec<char> = text.chars().collect();
+    let ri = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+    let mut i = 0;
+    while i + 1 < chars.len() {
+        if ri(chars[i]) && ri(chars[i + 1]) {
+            let cc: String = [chars[i], chars[i + 1]]
+                .iter()
+                .map(|c| char::from(b'a' + (*c as u32 - 0x1F1E6) as u8))
+                .collect();
+            if let Some(l) = lang_code(&cc) {
+                add(l);
+            }
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    // Words, in order, so "CZ titulky" / "ENG subs" can be skipped. Two-letter
+    // country words are too common in release names (e.g. "IT", "DE" as
+    // groups) to count unless written in capitals.
+    let words: Vec<&str> = text
+        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    for (n, w) in words.iter().enumerate() {
+        let Some(l) = lang_code(w) else { continue };
+        if w.len() <= 2 && *w != w.to_uppercase() {
+            continue;
+        }
+        if matches!(l, "en") && w.len() == 2 && *w != "EN" {
+            continue;
+        }
+        let next = words.get(n + 1).map(|x| x.to_lowercase()).unwrap_or_default();
+        if matches!(next.as_str(), "tit" | "titulky" | "titulkami" | "sub" | "subs" | "subtitles" | "subtitle" | "forced") {
+            continue;
+        }
+        add(l);
+    }
+    out
 }
 
 /// First "<number> GB/MB/GiB/MiB" in the text.
@@ -132,6 +208,17 @@ mod tests {
         let i = parse("Torrentio 2160p", "📺 HDR10+ | HDR10 | DV\n💾 2.38 GB Atmos REMUX");
         assert_eq!(i.tags, "REMUX · DV · HDR10+ · Atmos");
         assert_eq!(i.size, "2.38 GB");
+    }
+
+    #[test]
+    fn reads_audio_languages() {
+        assert_eq!(parse("Webshare 1080p", "Film.2020.CZ.dabing.1080p.mkv").langs, vec!["cs"]);
+        assert_eq!(parse("x 720p", "🇸🇰 🇨🇿 | 2.1 GB").langs, vec!["sk", "cs"]);
+        assert_eq!(parse("x", "Movie 2160p MULTI HDR").langs, vec!["multi"]);
+        // Subtitles only: not a dub.
+        assert!(parse("x", "Movie.1080p.ENG CZ titulky").langs == vec!["en"]);
+        assert!(parse("x", "Movie.2160p.DV.mkv").hdr);
+        assert!(!parse("x", "Movie.1080p.mkv").hdr);
     }
 
     #[test]

@@ -12,6 +12,7 @@ mod mpv;
 mod perf;
 mod plugins;
 mod preview;
+mod quality;
 mod quick_search;
 mod settings_page;
 mod skip;
@@ -104,11 +105,33 @@ struct State {
     /// A direct resume from "Continue watching": the title and video to open
     /// instead if the saved stream no longer plays.
     resume_fallback: Option<(addons::Meta, String)>,
+    /// A quality switch: where the new stream starts and the dub to keep.
+    switch_start: Option<f64>,
+    switch_alang: Option<&'static str>,
 }
 
 /// Counts loadfile commands: a stop queued for an older video must not stop
 /// a newer one.
 static PLAY_GEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
+/// Track language codes mpv's `alang` should try for a two-letter code.
+fn lang_track_codes(l: &str) -> String {
+    match l {
+        "sk" => "sk,slo,slk".into(),
+        "cs" => "cs,cze,ces".into(),
+        "en" => "en,eng".into(),
+        "de" => "de,ger,deu".into(),
+        "fr" => "fr,fre,fra".into(),
+        "hu" => "hu,hun".into(),
+        "pl" => "pl,pol".into(),
+        "es" => "es,spa".into(),
+        "it" => "it,ita".into(),
+        "ru" => "ru,rus".into(),
+        "uk" => "uk,ukr".into(),
+        "pt" => "pt,por".into(),
+        other => other.into(),
+    }
+}
 
 /// Dolby Vision video needs its RPU applied to get the right colors: profile
 /// 5 has no HDR10 base at all (without it the picture turns green and
@@ -168,6 +191,22 @@ pub fn seek_to(t: f64) {
 }
 
 /// The stream playing now, if it belongs to a title.
+pub fn playing_entry() -> Option<history::Entry> {
+    STATE.with(|s| s.borrow().playing.clone())
+}
+
+/// Another stream of the same video (quality menu): starts where this one
+/// is and prefers the audio track in `lang`.
+pub fn switch_stream(stream: addons::Stream, lang: Option<&'static str>) {
+    let (pos, title) = with_ui_get(|ui| (ui.get_position() as f64, ui.get_player_title().to_string())).unwrap_or_default();
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.switch_start = Some(pos);
+        s.switch_alang = lang;
+    });
+    play(stream, title);
+}
+
 pub fn playing_stream() -> Option<addons::Stream> {
     STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| e.stream.clone()))
 }
@@ -388,6 +427,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     quick_search::install(&ui);
     continue_watching::install(&ui);
     upnext::install(&ui);
+    quality::install(&ui);
     AUDIO_ROWS.with(|m| ui.set_audio_tracks(slint::ModelRc::from(m.clone())));
     SUB_ROWS.with(|m| ui.set_sub_tracks(slint::ModelRc::from(m.clone())));
     details::install(&ui);
@@ -801,7 +841,19 @@ pub fn play(stream: addons::Stream, title: String) {
     show_controls();
     set_cached_ranges(&[]);
     upnext::start(STATE.with(|s| s.borrow().playing.clone()));
-    let start = STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| history::resume_point(&e.video_id)));
+    let (switch_start, switch_alang) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        (s.switch_start.take(), s.switch_alang.take())
+    });
+    if switch_start.is_none() {
+        quality::reset();
+    }
+    let start = switch_start.or_else(|| STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| history::resume_point(&e.video_id))));
+    // The dub that played before a quality switch comes first.
+    let alang = match switch_alang {
+        Some(l) => format!("{},{}", lang_track_codes(l), mpv::DEFAULT_ALANG),
+        None => mpv::DEFAULT_ALANG.to_string(),
+    };
     // The thumbnail strip on disk belongs to the video, not to one stream URL.
     let key = STATE.with(|s| s.borrow().playing.as_ref().map(|e| e.video_id.clone())).unwrap_or_else(|| stream.url.clone());
     std::thread::spawn(move || {
@@ -822,6 +874,7 @@ pub fn play(stream: addons::Stream, title: String) {
             p.set_property("vf", "");
             p.set_property("user-agent", &ua);
             p.set_property("referrer", &referrer);
+            p.set_property("alang", &alang);
             p.set_property("pause", "no");
             // Resume where the video was left (Continue watching).
             p.set_property("start", &start.map(|t| format!("{t:.1}")).unwrap_or_else(|| "none".into()));
@@ -1009,6 +1062,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
         SubId(id) => with_ui(|ui| ui.set_subs_on(id != "no" && id != "false")),
         Tracks(t) => {
             apply_dovi(t.dovi_profile);
+            quality::set_audio_lang(t.audio_lang.as_deref());
             with_ui(|ui| {
             let rows = |v: &[tracks::Track]| {
                 v
@@ -1017,6 +1071,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
                         id: t.id as i32,
                         label: t.label.as_str().into(),
                         detail: t.detail.as_str().into(),
+                        note: "".into(),
                         selected: t.selected,
                     })
                     .collect::<Vec<TrackItem>>()

@@ -183,6 +183,9 @@ pub fn api() -> Result<&'static Api, String> {
     API.get_or_init(Api::load).as_ref().map_err(Clone::clone)
 }
 
+/// Audio languages mpv prefers, in order.
+pub const DEFAULT_ALANG: &str = "sk,slo,cs,cze,en,eng";
+
 /// Everything the UI needs to know about playback, pushed from the event thread.
 #[derive(Debug, Clone)]
 pub enum PlayerEvent {
@@ -269,7 +272,7 @@ impl Player {
             ("network-timeout", "20"),
             ("sub-auto", "fuzzy"),
             ("slang", "sk,slo,cs,cze,en,eng"),
-            ("alang", "sk,slo,cs,cze,en,eng"),
+            ("alang", DEFAULT_ALANG),
             ("terminal", "yes"),
             ("msg-level", "all=warn"),
         ];

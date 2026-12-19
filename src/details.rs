@@ -81,6 +81,15 @@ pub fn install(ui: &crate::AppWindow) {
     });
 }
 
+/// The streams the details page found for `video_id`, once its search is done.
+pub fn streams_for(video_id: &str) -> Option<Vec<Stream>> {
+    DETAIL.with(|d| {
+        let d = d.borrow();
+        let same = d.last_target.as_ref().is_some_and(|t| t.video_id == video_id);
+        (same && d.answered >= d.total && !d.streams.is_empty()).then(|| d.streams.clone())
+    })
+}
+
 /// History entry for what is about to play: the movie or selected episode.
 fn playing_entry(d: &DetailState) -> Option<crate::history::Entry> {
     let m = &d.meta;

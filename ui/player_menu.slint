@@ -10,6 +10,8 @@ export struct TrackItem {
     id: int,
     label: string,
     detail: string,
+    // A warning under the row (e.g. no dub in this resolution).
+    note: string,
     selected: bool,
 }
 
@@ -19,7 +21,7 @@ component TrackRow inherits Rectangle {
     // so its hover and press shapes line up with the container.
     in property <length> end-radius;
     callback clicked;
-    height: 56px;
+    height: root.data.note != "" ? 72px : 56px;
     accessible-role: AccessibleRole.list-item;
     accessible-label: root.data.label;
     accessible-description: root.data.detail;
@@ -83,6 +85,21 @@ component TrackRow inherits Rectangle {
                 color: root.data.selected ? Media.on-primary-container : Media.on-surface-variant;
                 font-size: Type.body-small;
                 overflow: elide;
+            }
+            if root.data.note != "" : HorizontalLayout {
+                spacing: 4px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.error;
+                    size: 14px;
+                    color: Media.warn;
+                }
+                Text {
+                    text: root.data.note;
+                    color: Media.warn;
+                    font-size: Type.body-small;
+                    overflow: elide;
+                }
             }
         }
     }
@@ -159,13 +176,16 @@ export component TrackMenu inherits Rectangle {
     in property <bool> offset;
     in property <string> delay-text;
     in property <bool> delay-zero: true;
+    // A line under the title (e.g. "Searching sources… 2/4").
+    in property <string> status;
     callback pick(int);
     callback delay-step(float);
     callback delay-reset();
     out property <bool> hovered: ta.has-hover;
-    property <length> list-h: min(root.items.length * 58px, 380px);
-    width: 320px;
-    height: 8px + 40px + root.list-h + (root.offset ? 116px : 0px) + 8px;
+    property <length> list-h: min(list.preferred-height, 380px);
+    property <length> status-h: root.status != "" ? 28px : 0px;
+    width: 340px;
+    height: 8px + 40px + root.status-h + root.list-h + (root.offset ? 116px : 0px) + 8px;
     border-radius: Shape.extra-large;
     background: Media.container;
     clip: true;
@@ -186,9 +206,20 @@ export component TrackMenu inherits Rectangle {
         font-weight: Type.medium;
         vertical-alignment: center;
     }
+    if root.status != "" : Text {
+        x: 20px;
+        y: 44px;
+        width: parent.width - 40px;
+        height: 24px;
+        text: root.status;
+        color: Media.on-surface-variant;
+        font-size: Type.body-small;
+        vertical-alignment: center;
+        overflow: elide;
+    }
     Flickable {
         x: 8px;
-        y: 48px;
+        y: 48px + root.status-h;
         width: parent.width - 16px;
         height: root.list-h;
         content-height: list.preferred-height;
@@ -204,7 +235,7 @@ export component TrackMenu inherits Rectangle {
     }
     if root.offset : VerticalLayout {
         x: 16px;
-        y: 48px + root.list-h + 8px;
+        y: 48px + root.status-h + root.list-h + 8px;
         width: parent.width - 32px;
         height: 104px;
         alignment: start;

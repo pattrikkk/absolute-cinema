@@ -678,3 +678,18 @@ msgstr "Play now"
 
 msgid "Pozerať titulky"
 msgstr "Watch credits"
+
+msgid "Hľadám zdroje… {}/{}"
+msgstr "Searching sources… {}/{}"
+
+msgid "Pre toto video nie sú ďalšie zdroje."
+msgstr "There are no other sources for this video."
+
+msgid "Iné rozlíšenia pre toto video sa nenašli."
+msgstr "No other resolutions found for this video."
+
+msgid "Neznáma kvalita"
+msgstr "Unknown quality"
+
+msgid "V tomto rozlíšení nie je dabing: {}"
+msgstr "No dub in this resolution: {}"

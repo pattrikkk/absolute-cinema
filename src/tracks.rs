@@ -19,6 +19,8 @@ pub struct Tracks {
     pub sub_count: usize,
     /// Dolby Vision profile of the playing video track, if it has one.
     pub dovi_profile: Option<i64>,
+    /// Language code of the selected audio track, as the file names it.
+    pub audio_lang: Option<String>,
 }
 
 pub fn parse(json: &str) -> Tracks {
@@ -35,6 +37,9 @@ pub fn parse(json: &str) -> Tracks {
         }
         let n = if kind == "audio" { out.audio.len() } else { out.sub_count } + 1;
         let track = describe(t, n);
+        if kind == "audio" && track.selected {
+            out.audio_lang = t["lang"].as_str().map(str::to_string);
+        }
         if kind == "audio" {
             out.audio.push(track);
         } else {
@@ -82,7 +87,7 @@ fn describe(t: &Value, n: usize) -> Track {
     }
 }
 
-fn language(code: &str) -> String {
+pub fn language(code: &str) -> String {
     let name = match code.to_ascii_lowercase().as_str() {
         "sk" | "slo" | "slk" => "Slovenčina",
         "cs" | "cze" | "ces" => "Čeština",
