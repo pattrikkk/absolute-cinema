@@ -88,6 +88,9 @@ pub struct Api {
     pub(crate) terminate_destroy: unsafe extern "C" fn(Handle),
     pub(crate) set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
     pub(crate) set_property_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
+    get_property_string: unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char,
+    get_property_osd_string: unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char,
+    free: unsafe extern "C" fn(*mut c_void),
     pub(crate) command: unsafe extern "C" fn(Handle, *mut *const c_char) -> c_int,
     observe_property: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
     pub(crate) wait_event: unsafe extern "C" fn(Handle, f64) -> *mut Event,
@@ -131,6 +134,9 @@ impl Api {
             terminate_destroy: sym!("mpv_terminate_destroy"),
             set_option_string: sym!("mpv_set_option_string"),
             set_property_string: sym!("mpv_set_property_string"),
+            get_property_string: sym!("mpv_get_property_string"),
+            get_property_osd_string: sym!("mpv_get_property_osd_string"),
+            free: sym!("mpv_free"),
             command: sym!("mpv_command"),
             observe_property: sym!("mpv_observe_property"),
             wait_event: sym!("mpv_wait_event"),
@@ -340,6 +346,33 @@ impl Player {
     pub fn set_property(&self, k: &str, v: &str) {
         let (ck, cv) = (CString::new(k).unwrap(), CString::new(v).unwrap());
         unsafe { (self.api.set_property_string)(self.handle, ck.as_ptr(), cv.as_ptr()) };
+    }
+
+    /// A property as text (None when it is not available now).
+    pub fn get(&self, k: &str) -> Option<String> {
+        self.read(k, false)
+    }
+
+    /// A property formatted for display (e.g. "4 MiB/s").
+    pub fn get_osd(&self, k: &str) -> Option<String> {
+        self.read(k, true)
+    }
+
+    fn read(&self, k: &str, osd: bool) -> Option<String> {
+        let ck = CString::new(k).ok()?;
+        unsafe {
+            let p = if osd {
+                (self.api.get_property_osd_string)(self.handle, ck.as_ptr())
+            } else {
+                (self.api.get_property_string)(self.handle, ck.as_ptr())
+            };
+            if p.is_null() {
+                return None;
+            }
+            let v = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+            (self.api.free)(p.cast());
+            Some(v).filter(|v| !v.is_empty())
+        }
     }
 
     pub fn command(&self, args: &[&str]) -> Result<(), String> {

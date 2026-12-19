@@ -1263,6 +1263,12 @@ component ItemText inherits VerticalLayout {
 
 // ------------------------------------------------------------------ Player
 
+// One line of "Stats for nerds".
+export struct StatRow {
+    label: string,
+    value: string,
+}
+
 // A stretch of the video that is already downloaded (seconds).
 export struct TimeRange {
     start: float,
@@ -1686,6 +1692,9 @@ export component AppWindow inherits Window {
     callback seek-hover(float);
     callback seek-scrub(float);
     in property <[TrackItem]> quality-items;
+    in property <[StatRow]> stats;
+    in-out property <bool> stats-on;
+    callback stats-toggled(bool);
     in property <string> quality-status;
     callback quality-open();
     callback quality-pick(int);
@@ -2617,6 +2626,33 @@ export component AppWindow inherits Window {
         // No background here: the video is drawn underneath the UI by mpv.
         Rectangle {
             visible: root.page == 2;
+            // ------------------------------------------- Continue → player zoom
+            // The card's frame grows into the window (container transform) and
+            // stays until the video under it runs, then fades out. It sits under
+            // the player's controls, so they show over the frame at once.
+            zoom := Rectangle {
+                property <float> k: Home.zoom-open ? 1 : 0;
+                animate k {
+                    duration: Home.zoom-open ? Motion.long2 : 0ms;
+                    easing: Easing.spatial-default;
+                }
+                x: Home.zoom-x * (1 - self.k);
+                y: Home.zoom-y * (1 - self.k);
+                width: Home.zoom-w + (root.width - Home.zoom-w) * self.k;
+                height: Home.zoom-h + (root.height - Home.zoom-h) * self.k;
+                opacity: Home.zoom-hold ? 1 : 0;
+                animate opacity { duration: Home.zoom-hold ? 0ms : Motion.medium4; easing: Easing.standard; }
+                visible: Home.zoom-open && self.opacity > 0.01;
+                border-radius: Shape.extra-large * (1 - self.k);
+                background: #000;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: Home.zoom-image;
+                    image-fit: contain;
+                }
+            }
             TouchArea {
                 mouse-cursor: root.controls-visible ? MouseCursor.default : MouseCursor.none;
                 changed mouse-x => { root.activity(); }
@@ -2660,6 +2696,57 @@ export component AppWindow inherits Window {
                         Button {
                             text: @tr("Vybrať iný zdroj");
                             clicked => { root.player-back(); }
+                        }
+                    }
+                }
+            }
+            // Stats for nerds: stays up with the controls hidden too.
+            if root.stats-on : Rectangle {
+                x: 24px;
+                y: 80px;
+                width: min(460px, parent.width - 48px);
+                height: stats-col.preferred-height;
+                border-radius: Shape.large;
+                background: Media.container;
+                accessible-role: AccessibleRole.groupbox;
+                accessible-label: @tr("Štatistiky pre expertov");
+                TouchArea { }
+                stats-col := VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    padding-top: 8px;
+                    padding-bottom: 14px;
+                    spacing: 3px;
+                    HorizontalLayout {
+                        Text {
+                            horizontal-stretch: 1;
+                            text: @tr("Štatistiky pre expertov");
+                            color: Media.on-surface;
+                            font-size: Type.title-small;
+                            font-weight: Type.medium;
+                            vertical-alignment: center;
+                        }
+                        IconButton {
+                            icon: Icons.close;
+                            label: @tr("Zavrieť");
+                            media: true;
+                            clicked => { root.stats-toggled(false); }
+                        }
+                    }
+                    for r in root.stats : HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            width: 140px;
+                            text: r.label;
+                            color: Media.on-surface-variant;
+                            font-size: Type.body-small;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: r.value;
+                            color: Media.on-surface;
+                            font-size: Type.body-small;
+                            wrap: word-wrap;
                         }
                     }
                 }
@@ -2949,16 +3036,17 @@ export component AppWindow inherits Window {
                     clicked => { root.track-menu = 0; }
                 }
                 tracks := TrackMenu {
-                    // Anchored above the button that opened it.
-                    property <length> anchor: root.track-menu == 1
-                        ? b-audio.absolute-position.x - parent.absolute-position.x + b-audio.width / 2
-                        : root.track-menu == 3
-                        ? b-gear.absolute-position.x - parent.absolute-position.x + b-gear.width / 2
-                        : b-cc.absolute-position.x - parent.absolute-position.x + b-cc.width / 2;
-                    property <length> lift: root.track-menu != 0 ? 0px : 24px;
-                    animate lift { duration: Motion.spatial-default; easing: Easing.spatial-default; }
-                    x: clamp(self.anchor - self.width / 2, 24px, parent.width - 24px - self.width);
-                    y: seek.y - 8px - self.height + self.lift;
+                    // Joined to the top of the right pill like the volume panel
+                    // (2px seam, square inner corners), so they read as one.
+                    property <length> lift: root.track-menu != 0 ? 0px : 10px;
+                    animate lift { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+                    x: right-pill.absolute-position.x - parent.absolute-position.x;
+                    y: right-pill.absolute-position.y - parent.absolute-position.y - 2px - self.height + self.lift;
+                    width: right-pill.width;
+                    bottom-radius: 6px;
+                    toggle-text: root.track-menu == 3 ? @tr("Štatistiky pre expertov") : "";
+                    toggle-on: root.stats-on;
+                    toggled(v) => { root.stats-toggled(v); }
                     open: root.track-menu != 0 && root.controls-visible;
                     title: root.track-menu == 1 ? @tr("Zvuková stopa") : root.track-menu == 3 ? @tr("Kvalita") : @tr("Titulky");
                     items: root.track-menu == 1 ? root.audio-tracks : root.track-menu == 3 ? root.quality-items : root.sub-tracks;
@@ -3045,7 +3133,7 @@ export component AppWindow inherits Window {
                     // Right: sound, subtitles, speed and window mode.
                     right-pill := Rectangle {
                         // Top corners square off while the volume panel sits on it.
-                        property <length> top-r: vol-pop.open ? 6px : self.height / 2;
+                        property <length> top-r: vol-pop.open || (root.track-menu != 0 && root.controls-visible) ? 6px : self.height / 2;
                         animate top-r { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
                         x: parent.width - self.width;
                         width: right-row.preferred-width;
@@ -3308,33 +3396,6 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-            }
-        }
-
-        // ------------------------------------------- Continue → player zoom
-        // The card's frame grows into the window (container transform) and
-        // stays until the video under it runs, then fades out.
-        zoom := Rectangle {
-            property <float> k: Home.zoom-open ? 1 : 0;
-            animate k {
-                duration: Home.zoom-open ? Motion.long2 : 0ms;
-                easing: Easing.spatial-default;
-            }
-            x: Home.zoom-x * (1 - self.k);
-            y: Home.zoom-y * (1 - self.k);
-            width: Home.zoom-w + (root.width - Home.zoom-w) * self.k;
-            height: Home.zoom-h + (root.height - Home.zoom-h) * self.k;
-            opacity: Home.zoom-hold ? 1 : 0;
-            animate opacity { duration: Home.zoom-hold ? 0ms : Motion.medium4; easing: Easing.standard; }
-            visible: Home.zoom-open && self.opacity > 0.01;
-            border-radius: Shape.extra-large * (1 - self.k);
-            background: #000;
-            clip: true;
-            Image {
-                width: parent.width;
-                height: parent.height;
-                source: Home.zoom-image;
-                image-fit: contain;
             }
         }
 

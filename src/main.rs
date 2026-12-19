@@ -13,6 +13,7 @@ mod perf;
 mod plugins;
 mod preview;
 mod quality;
+mod stats;
 mod quick_search;
 mod settings_page;
 mod skip;
@@ -349,7 +350,7 @@ fn player() -> Result<&'static mpv::Player, String> {
         .map_err(Clone::clone)
 }
 
-fn ready_player() -> Option<&'static mpv::Player> {
+pub(crate) fn ready_player() -> Option<&'static mpv::Player> {
     PLAYER.get().and_then(|p| p.as_ref().ok())
 }
 
@@ -428,6 +429,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     continue_watching::install(&ui);
     upnext::install(&ui);
     quality::install(&ui);
+    stats::install(&ui);
     AUDIO_ROWS.with(|m| ui.set_audio_tracks(slint::ModelRc::from(m.clone())));
     SUB_ROWS.with(|m| ui.set_sub_tracks(slint::ModelRc::from(m.clone())));
     details::install(&ui);
@@ -849,6 +851,17 @@ pub fn play(stream: addons::Stream, title: String) {
         quality::reset();
     }
     let start = switch_start.or_else(|| STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| history::resume_point(&e.video_id))));
+    // The bar shows where it resumes right away (the frame from "Continue
+    // watching" is that moment), not 0 until the file has loaded.
+    if let Some(t) = start {
+        let dur = STATE.with(|s| s.borrow().playing.as_ref().map(|e| e.duration).unwrap_or(0.0));
+        with_ui(|ui| {
+            ui.set_position(t as f32);
+            if dur > t {
+                ui.set_duration(dur as f32);
+            }
+        });
+    }
     // The dub that played before a quality switch comes first.
     let alang = match switch_alang {
         Some(l) => format!("{},{}", lang_track_codes(l), mpv::DEFAULT_ALANG),

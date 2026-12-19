@@ -693,3 +693,63 @@ msgstr "Unknown quality"
 
 msgid "V tomto rozlíšení nie je dabing: {}"
 msgstr "No dub in this resolution: {}"
+
+msgid "Štatistiky pre expertov"
+msgstr "Stats for nerds"
+
+msgid "Zdroj"
+msgstr "Source"
+
+msgid "Stream"
+msgstr "Stream"
+
+msgid "ID videa"
+msgstr "Video ID"
+
+msgid "Rozlíšenie"
+msgstr "Resolution"
+
+msgid "obrazovka"
+msgstr "display"
+
+msgid "softvér"
+msgstr "software"
+
+msgid "Video kodek"
+msgstr "Video codec"
+
+msgid "Bitrate videa"
+msgstr "Video bitrate"
+
+msgid "Farby"
+msgstr "Colors"
+
+msgid "špička"
+msgstr "peak"
+
+msgid "Zvuk"
+msgstr "Audio"
+
+msgid "zobrazenie"
+msgstr "display"
+
+msgid "dekóder"
+msgstr "decoder"
+
+msgid "Zahodené snímky"
+msgstr "Dropped frames"
+
+msgid "A/V synchronizácia"
+msgstr "A/V sync"
+
+msgid "Vyrovnávacia pamäť"
+msgstr "Buffer"
+
+msgid "dopredu"
+msgstr "ahead"
+
+msgid "Rýchlosť siete"
+msgstr "Network speed"
+
+msgid "Veľkosť súboru"
+msgstr "File size"

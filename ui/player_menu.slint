@@ -4,7 +4,7 @@
 // check; rows morph their shape and ripple on press.
 import { Media, State, Type, Shape, Motion, Easing } from "tokens.slint";
 import { Icons } from "icons.slint";
-import { Icon, Ripple } from "components.slint";
+import { Icon, Ripple, Switch } from "components.slint";
 
 export struct TrackItem {
     id: int,
@@ -178,15 +178,25 @@ export component TrackMenu inherits Rectangle {
     in property <bool> delay-zero: true;
     // A line under the title (e.g. "Searching sources… 2/4").
     in property <string> status;
+    // Bottom corners: small where the menu sits on the controls pill.
+    in property <length> bottom-radius: Shape.extra-large;
+    // A switch row at the end (e.g. "Stats for nerds"), when set.
+    in property <string> toggle-text;
+    in property <bool> toggle-on;
+    callback toggled(bool);
     callback pick(int);
     callback delay-step(float);
     callback delay-reset();
     out property <bool> hovered: ta.has-hover;
     property <length> list-h: min(list.preferred-height, 380px);
     property <length> status-h: root.status != "" ? 28px : 0px;
+    property <length> toggle-h: root.toggle-text != "" ? 65px : 0px;
     width: 340px;
-    height: 8px + 40px + root.status-h + root.list-h + (root.offset ? 116px : 0px) + 8px;
-    border-radius: Shape.extra-large;
+    height: 8px + 40px + root.status-h + root.list-h + (root.offset ? 116px : 0px) + root.toggle-h + 8px;
+    border-top-left-radius: Shape.extra-large;
+    border-top-right-radius: Shape.extra-large;
+    border-bottom-left-radius: root.bottom-radius;
+    border-bottom-right-radius: root.bottom-radius;
     background: Media.container;
     clip: true;
     opacity: root.open ? 1 : 0;
@@ -228,7 +238,7 @@ export component TrackMenu inherits Rectangle {
             alignment: start;
             for t[i] in root.items : TrackRow {
                 data: t;
-                end-radius: !root.offset && i == root.items.length - 1 ? Shape.extra-large - 8px : 0px;
+                end-radius: !root.offset && root.toggle-text == "" && i == root.items.length - 1 ? max(0px, root.bottom-radius - 8px) : 0px;
                 clicked => { root.pick(t.id); }
             }
         }
@@ -292,6 +302,37 @@ export component TrackMenu inherits Rectangle {
                 text: "+0,5";
                 label: @tr("Titulky neskôr o 0,5 s");
                 clicked => { root.delay-step(0.5); }
+            }
+        }
+    }
+    if root.toggle-text != "" : VerticalLayout {
+        x: 16px;
+        y: 48px + root.status-h + root.list-h + (root.offset ? 116px : 0px) + 8px;
+        width: parent.width - 32px;
+        height: 57px;
+        spacing: 8px;
+        Rectangle {
+            height: 1px;
+            background: Media.on-surface.with-alpha(0.12);
+        }
+        HorizontalLayout {
+            height: 48px;
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.toggle-text;
+                color: Media.on-surface;
+                font-size: Type.body-large;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                Switch {
+                    checked: root.toggle-on;
+                    label: root.toggle-text;
+                    toggled(v) => { root.toggled(v); }
+                }
             }
         }
     }

@@ -123,7 +123,7 @@ pub fn continue_list() -> Vec<Entry> {
 pub fn resume_point(video_id: &str) -> Option<f64> {
     with(false, |h| {
         let [pos, dur] = *h.positions.get(video_id)?;
-        (pos >= MIN_POSITION && (dur <= 0.0 || pos < dur * FINISHED)).then_some((pos - 3.0).max(0.0))
+        (pos >= MIN_POSITION && (dur <= 0.0 || pos < dur * FINISHED)).then_some(pos)
     })
 }
 
