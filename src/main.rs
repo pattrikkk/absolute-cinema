@@ -4,12 +4,14 @@
 mod addons;
 mod continue_watching;
 mod details;
+mod hdr;
 mod history;
 mod home;
 mod i18n;
 mod images;
 mod mpv;
 mod perf;
+mod playlog;
 mod plugins;
 mod preview;
 mod quality;
@@ -435,6 +437,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     upnext::install(&ui);
     quality::install(&ui);
     stats::install(&ui);
+    hdr::start();
+    playlog::start();
     AUDIO_ROWS.with(|m| ui.set_audio_tracks(slint::ModelRc::from(m.clone())));
     SUB_ROWS.with(|m| ui.set_sub_tracks(slint::ModelRc::from(m.clone())));
     details::install(&ui);
@@ -853,6 +857,7 @@ pub fn play(stream: addons::Stream, title: String) {
     });
     show_controls();
     set_cached_ranges(&[]);
+    playlog::file_started(&stream.url);
     upnext::start(STATE.with(|s| s.borrow().playing.clone()));
     let (switch_start, switch_alang) = STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -901,6 +906,7 @@ pub fn play(stream: addons::Stream, title: String) {
             p.set_property("alang", &alang);
             p.set_property("http-proxy", &throttle::proxy_for_playback());
             throttle::apply_settings();
+            hdr::apply();
             p.set_property("pause", "no");
             // Resume where the video was left (Continue watching).
             p.set_property("start", &start.map(|t| format!("{t:.1}")).unwrap_or_else(|| "none".into()));
@@ -1078,7 +1084,10 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             with_ui(|ui| ui.set_paused(p));
             show_controls();
         }
-        Buffering(b) => with_ui(|ui| ui.set_buffering(b)),
+        Buffering(b) => {
+            playlog::buffering(b);
+            with_ui(|ui| ui.set_buffering(b));
+        }
         Volume(v) => {
             STATE.with(|s| s.borrow_mut().volume = v);
             with_ui(|ui| ui.set_volume(v as f32));

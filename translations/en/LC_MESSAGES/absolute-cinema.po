@@ -795,3 +795,9 @@ msgstr "Enter a number, e.g. 25"
 
 msgid "Zadaj číslo, napr. 400"
 msgstr "Enter a number, e.g. 400"
+
+msgid "Výstup"
+msgstr "Output"
+
+msgid "Windows HDR zapnuté · SDR obraz kódovaný pre sRGB"
+msgstr "Windows HDR on · SDR picture encoded for sRGB"

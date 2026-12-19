@@ -20,6 +20,10 @@ pub fn proxy_url() -> Option<String> {
     PORT.get_or_init(start).map(|p| format!("http://127.0.0.1:{p}"))
 }
 
+pub fn current_rate() -> u64 {
+    RATE.load(Ordering::Relaxed)
+}
+
 pub fn set_rate(bytes_per_sec: u64) {
     RATE.store(bytes_per_sec, Ordering::Relaxed);
 }
@@ -78,27 +82,26 @@ fn start() -> Option<u16> {
     Some(port)
 }
 
-/// Waits until `n` bytes may pass.
+/// Waits until `n` bytes may pass. The bucket may go into debt and the
+/// wait pays it back: Windows sleeps in ~15 ms steps, so waiting for every
+/// 16 kB chunk on its own would cap the speed far below the limit.
 fn take(n: usize) {
-    loop {
-        let rate = RATE.load(Ordering::Relaxed) as f64;
-        if rate <= 0.0 {
-            return;
-        }
-        let wait = {
-            let mut b = BUCKET.lock().unwrap();
-            let now = Instant::now();
-            let (tokens, last) = b.get_or_insert((rate / 4.0, now));
-            // At most a quarter second of burst.
-            *tokens = (*tokens + now.duration_since(*last).as_secs_f64() * rate).min(rate / 4.0);
-            *last = now;
-            if *tokens >= n as f64 || *tokens >= rate / 4.0 {
-                *tokens -= n as f64;
-                return;
-            }
-            (n as f64 - *tokens) / rate
-        };
-        std::thread::sleep(Duration::from_secs_f64(wait.clamp(0.002, 0.25)));
+    let rate = RATE.load(Ordering::Relaxed) as f64;
+    if rate <= 0.0 {
+        return;
+    }
+    let wait = {
+        let mut b = BUCKET.lock().unwrap();
+        let now = Instant::now();
+        let (tokens, last) = b.get_or_insert((rate / 4.0, now));
+        // Refilled by the real time passed; at most a quarter second of burst.
+        *tokens = (*tokens + now.duration_since(*last).as_secs_f64() * rate).min(rate / 4.0);
+        *last = now;
+        *tokens -= n as f64;
+        if *tokens < 0.0 { -*tokens / rate } else { 0.0 }
+    };
+    if wait > 0.0 {
+        std::thread::sleep(Duration::from_secs_f64(wait.min(1.0)));
     }
 }
 
@@ -178,20 +181,22 @@ mod tests {
                 head.push(b[0]);
             }
             assert!(String::from_utf8_lossy(&head).starts_with("GET /file HTTP/1.1"));
-            let body = vec![7u8; 400_000];
+            let body = vec![7u8; 4_000_000];
             s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).unwrap();
             s.write_all(&body).unwrap();
         });
         let proxy = proxy_url().unwrap().trim_start_matches("http://").to_string();
-        set_rate(800_000);
+        set_rate(4_000_000);
         let started = Instant::now();
         let mut c = TcpStream::connect(proxy).unwrap();
         c.write_all(format!("GET http://127.0.0.1:{port}/file HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes()).unwrap();
         let mut got = Vec::new();
         c.read_to_end(&mut got).unwrap();
         set_rate(0);
-        assert!(got.len() > 400_000);
-        // 400 kB at 800 kB/s with a 200 kB burst: about a quarter second or more.
-        assert!(started.elapsed() >= Duration::from_millis(200), "{:?}", started.elapsed());
+        assert!(got.len() > 4_000_000);
+        // 4 MB at 4 MB/s with a 1 MB burst: about 0.75 s. It must reach the
+        // limit (not crawl in sleep steps) and not exceed it.
+        let t = started.elapsed();
+        assert!(t >= Duration::from_millis(600) && t <= Duration::from_millis(1500), "{t:?}");
     }
 }

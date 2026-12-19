@@ -70,6 +70,10 @@ fn refresh() {
     let peak = num("video-params/sig-peak").filter(|p| *p > 1.0).map(|p| format!(" · {} {:.0} nits", t("špička"), p * 203.0)).unwrap_or_default();
     let dovi = if get("vf").contains("libplacebo") { " · Dolby Vision → SDR" } else { "" };
     rows.push(row(&t("Farby"), format!("{}{peak}{dovi}", dash(colors))));
+    rows.push(row(
+        &t("Výstup"),
+        if crate::hdr::is_on() { t("Windows HDR zapnuté · SDR obraz kódovaný pre sRGB").into() } else { t("SDR").into() },
+    ));
 
     // Audio.
     let ch = get("audio-params/channel-count");
