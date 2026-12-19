@@ -137,6 +137,17 @@ pub fn next_in(episodes: &[Episode], video_id: &str, base: &crate::history::Entr
     })
 }
 
+/// The TMDB id of the title, when it is the one open in the details page.
+pub fn tmdb_for(meta_id: &str) -> Option<String> {
+    DETAIL.with(|d| {
+        let d = d.borrow();
+        if d.meta.id != meta_id {
+            return None;
+        }
+        d.detail.as_ref().and_then(|x| x.tmdb_id.clone())
+    })
+}
+
 /// The episode after the one that just played, if this title is open.
 pub fn next_after(entry: &crate::history::Entry) -> Option<crate::history::Entry> {
     DETAIL.with(|d| {

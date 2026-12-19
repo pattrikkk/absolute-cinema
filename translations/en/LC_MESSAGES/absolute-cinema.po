@@ -660,3 +660,21 @@ msgstr "Playback failed: {}"
 
 msgid "Predvolený (podľa systému)"
 msgstr "Default (system)"
+
+msgid "Preskočiť úvod"
+msgstr "Skip intro"
+
+msgid "Preskočiť zhrnutie"
+msgstr "Skip recap"
+
+msgid "Preskočiť titulky"
+msgstr "Skip credits"
+
+msgid "Prehrať ďalšiu epizódu"
+msgstr "Play next episode"
+
+msgid "Prehrať teraz"
+msgstr "Play now"
+
+msgid "Pozerať titulky"
+msgstr "Watch credits"

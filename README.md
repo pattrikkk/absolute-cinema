@@ -161,6 +161,7 @@ seriáli sa do „Pokračovať“ dostane ďalšia epizóda.
 | `ACINEMA_LIBMPV` | Cesta k `libmpv-2.dll` (inak sa hľadá vedľa `AbsoluteCinema.exe`) |
 | `ACINEMA_HUD` | Zapne výkonový HUD hneď po štarte |
 | `ACINEMA_MEMLOG` | Vypisuje text HUD-u (FPS, pamäť, pás náhľadov) do konzoly (meranie) |
+| `ACINEMA_SKIP_LOG` | Vypisuje úseky z IntroDB, priebeh a výber streamu ďalšej epizódy (test) |
 | `ACINEMA_BACK_AT` | Po zadaných sekundách odíde z prehrávača ako tlačidlo späť (test) |
 | `ACINEMA_SMOKE` | Automatický test: posúva domovskú obrazovku, otvorí titul, prehrá ukážku, pretáča, loguje výkon a záseky, skončí |
 | `ACINEMA_START` | `details`, `series`, `search`, `settings` alebo `scrolled`: po štarte otvorí danú obrazovku; `continue` otvorí prvú položku „Pokračovať“, `menu` jej menu, `lang-menu` menu jazyka, `import-nuvio` spustí import; `play:<url>` rovno prehrá adresu (pre vývoj) |
@@ -201,6 +202,21 @@ rýchlejšie škálovanie) merateľne nezmenšilo. Vyrovnávacia pamäť streamu
 súbore na disku (`cache-on-disk`, súbor sa hneď zmaže), nie v RAM: 160 MB dopredu (~1 min
 4K) a 40 MB dozadu, v RAM z nej ostáva pár MB. Hardvérové dekódovanie ostáva
 `d3d11va-copy`: režimy bez kopírovania s OpenGL vykresľovaním nefungujú.
+
+Preskakovanie a ďalšia epizóda (`src/skip.rs`, `src/upnext.rs`):
+
+- **Úvod, zhrnutie, titulky:** počas úseku je vpravo dole tlačidlo „Preskočiť úvod /
+  zhrnutie / titulky“ (pružne vyrastie, je tam aj pri skrytom ovládaní). Časy úsekov sú
+  z kapitol súboru (pomenovaných „Intro“, „Opening“, „Recap“, „Previously on…“, „Credits“,
+  „Ending“; pravidlá podľa NuvioDesktop) a z [IntroDB](https://introdb.app) podľa IMDb id,
+  série a epizódy. Kapitoly majú pre každý druh prednosť; titulky sa zastavia pred scénou
+  po titulkoch.
+- **Ďalšia epizóda:** keď začnú titulky (bez ich času 30 s pred koncom), ukáže sa karta
+  s obrázkom a názvom ďalšej epizódy, tlačidlom „Prehrať teraz“, ktorého výplň odpočítava
+  10 s (počas pauzy stojí), a „Pozerať titulky“, ktoré kartu zavrie. Potom (alebo na konci
+  videa) sa aktuálna epizóda označí ako videná a hľadá sa stream pre ďalšiu: zo všetkých
+  addonov a pluginov, prednostne z rovnakého zdroja a v rovnakej kvalite (najviac 12 s).
+  Keď sa nič nenájde, otvorí sa detail na tej epizóde.
 
 Náhľad na posuvníku má dve vrstvy:
 

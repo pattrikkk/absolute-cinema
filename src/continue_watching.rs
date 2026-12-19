@@ -147,7 +147,7 @@ pub fn on_image(idx: u32, generation: u64, image: slint::Image) {
     });
 }
 
-fn meta_of(e: &Entry) -> Meta {
+pub fn meta_of(e: &Entry) -> Meta {
     Meta {
         id: e.meta_id.clone(),
         kind: e.kind.clone(),
@@ -183,6 +183,20 @@ fn act(idx: i32, action: i32) {
     }
 }
 
+/// "S1E2 · Title" for an episode.
+pub fn episode_label(e: &Entry) -> String {
+    match episode_code(e) {
+        Some(code) if !e.episode_title.is_empty() => format!("{code} · {}", e.episode_title),
+        Some(code) => code,
+        None => e.name.clone(),
+    }
+}
+
+/// The player's title line: "Show · S1E2 · Title".
+pub fn player_title(e: &Entry) -> String {
+    if episode_code(e).is_some() { format!("{} · {}", e.name, episode_label(e)) } else { e.name.clone() }
+}
+
 fn can_play_directly(e: &Entry) -> bool {
     !e.up_next && e.stream.as_ref().is_some_and(|s| !s.url.is_empty())
 }
@@ -204,13 +218,7 @@ fn play_directly(e: Entry) {
         home.set_zoom_hold(true);
         home.set_zoom_open(true);
     });
-    let mut title = e.name.clone();
-    if let Some(code) = episode_code(&e) {
-        title = format!("{title} · {code}");
-        if !e.episode_title.is_empty() {
-            title = format!("{title} · {}", e.episode_title);
-        }
-    }
+    let title = player_title(&e);
     crate::set_resume_fallback(Some((meta_of(&e), e.video_id.clone())));
     crate::set_playing(Some(Entry { stream: None, ..e }));
     crate::play(stream, title);

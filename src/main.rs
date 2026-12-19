@@ -14,6 +14,7 @@ mod plugins;
 mod preview;
 mod quick_search;
 mod settings_page;
+mod skip;
 mod sources;
 #[cfg(test)]
 mod sources_test;
@@ -21,6 +22,7 @@ mod store;
 mod stream_info;
 mod theme;
 mod tracks;
+mod upnext;
 mod video;
 
 use slint::ComponentHandle;
@@ -45,6 +47,7 @@ pub const IMG_DETAIL_POSTER: u64 = 4;
 pub const IMG_EPISODE: u64 = 5;
 pub const IMG_QUICK: u64 = 6;
 pub const IMG_CONTINUE: u64 = 7;
+pub const IMG_NEXT: u64 = 8;
 
 pub fn image_key(kind: u64, a: u32, b: u32) -> u64 {
     (kind << 56) | ((a as u64 & 0x0fff_ffff) << 28) | (b as u64 & 0x0fff_ffff)
@@ -104,6 +107,32 @@ struct State {
 /// Counts loadfile commands: a stop queued for an older video must not stop
 /// a newer one.
 static PLAY_GEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
+pub fn seek_to(t: f64) {
+    if let Some(p) = ready_player() {
+        let _ = p.command(&["seek", &format!("{t:.3}"), "absolute"]);
+    }
+    with_ui(|ui| ui.set_position(t as f32));
+    show_controls();
+}
+
+/// The stream playing now, if it belongs to a title.
+pub fn playing_stream() -> Option<addons::Stream> {
+    STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| e.stream.clone()))
+}
+
+/// The current episode is done because the next one starts: mark it
+/// watched (its next episode takes its place in "Continue watching").
+pub fn finish_for_next() {
+    if let Some(p) = ready_player() {
+        p.set_property("pause", "yes");
+    }
+    finish_playing(true);
+}
+
+pub fn leave_player() {
+    player_back();
+}
 
 pub fn set_resume_fallback(f: Option<(addons::Meta, String)>) {
     STATE.with(|s| s.borrow_mut().resume_fallback = f);
@@ -307,6 +336,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     home::install(&ui);
     quick_search::install(&ui);
     continue_watching::install(&ui);
+    upnext::install(&ui);
     AUDIO_ROWS.with(|m| ui.set_audio_tracks(slint::ModelRc::from(m.clone())));
     SUB_ROWS.with(|m| ui.set_sub_tracks(slint::ModelRc::from(m.clone())));
     details::install(&ui);
@@ -545,13 +575,7 @@ fn wire_callbacks(ui: &AppWindow) {
         }
         show_controls();
     });
-    ui.on_seek_to(|t| {
-        if let Some(p) = ready_player() {
-            let _ = p.command(&["seek", &format!("{t:.3}"), "absolute"]);
-        }
-        with_ui(|ui| ui.set_position(t));
-        show_controls();
-    });
+    ui.on_seek_to(|t| seek_to(t as f64));
     ui.on_seek_relative(|d| {
         if let Some(p) = ready_player() {
             let _ = p.command(&["seek", &format!("{d}"), "relative"]);
@@ -676,6 +700,7 @@ fn on_image(job: images::Job, pixels: images::Pixels) {
         IMG_EPISODE => details::on_episode_image(a, b as usize, job.generation, image),
         IMG_QUICK => quick_search::on_image(a, job.generation, image),
         IMG_CONTINUE => continue_watching::on_image(a, job.generation, image),
+        IMG_NEXT => upnext::on_image(job.generation, image),
         _ => {}
     }
 }
@@ -702,9 +727,13 @@ pub fn play(stream: addons::Stream, title: String) {
         if let Some(e) = s.playing.as_mut() {
             e.stream = Some(stream.clone());
         }
-        s.player_return = if back == 2 { 1 } else { back };
+        // Started from the player (next episode): keep where it returns to.
+        if back != 2 {
+            s.player_return = back;
+        }
     });
     show_controls();
+    upnext::start(STATE.with(|s| s.borrow().playing.clone()));
     let start = STATE.with(|s| s.borrow().playing.as_ref().and_then(|e| history::resume_point(&e.video_id)));
     // The thumbnail strip on disk belongs to the video, not to one stream URL.
     let key = STATE.with(|s| s.borrow().playing.as_ref().map(|e| e.video_id.clone())).unwrap_or_else(|| stream.url.clone());
@@ -761,6 +790,7 @@ fn player_back() {
     }
     STATE.with(|s| s.borrow_mut().resume_fallback = None);
     end_zoom();
+    upnext::stop();
     // Keep the frame the video was left at for "Continue watching", then
     // stop. Both off the UI thread (a 4K screenshot takes a moment); the
     // video is paused at once so nothing plays on.
@@ -870,11 +900,20 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             if changed && t > 0.0 {
                 track(t, false);
             }
+            if changed {
+                upnext::on_time(t);
+            }
         }
-        Ended => finish_playing(true),
+        Ended => {
+            if !upnext::on_ended() {
+                finish_playing(true);
+            }
+        }
+        Chapters(json) => upnext::set_chapters(&json),
         Duration(d) => {
             STATE.with(|s| s.borrow_mut().duration = d);
             preview::set_duration(d);
+            upnext::set_duration(d);
             with_ui(|ui| {
                 ui.set_duration(d as f32);
                 ui.set_time_text(time_text(ui.get_position() as f64, d).into());

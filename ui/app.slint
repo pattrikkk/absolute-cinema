@@ -1644,6 +1644,16 @@ export component AppWindow inherits Window {
     in property <string> sub-delay-text: "0,0 s";
     in property <bool> sub-delay-zero: true;
     in property <bool> fullscreen;
+    // Skip intro/recap/credits (empty = hidden) and the next-episode card
+    // (src/upnext.rs).
+    in property <string> skip-label;
+    callback skip-pressed();
+    in property <bool> next-visible;
+    in property <string> next-title;
+    in property <image> next-image;
+    in property <float> next-progress;
+    callback next-play();
+    callback next-dismiss();
     // Seek bar hover preview (src/preview.rs) and the time it shows.
     in property <image> seek-preview;
     in property <float> seek-preview-time: -1;
@@ -2622,6 +2632,204 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+            // Skip button: stays up for the whole segment, above the
+            // controls when they show. Grows in with a spring; corners
+            // square up while pressed.
+            skip-btn := Rectangle {
+                property <bool> show: root.skip-label != "" && root.error == "" && !root.next-visible;
+                property <float> k: self.show ? 1 : 0;
+                animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+                visible: self.k > 0.01;
+                opacity: min(1, self.k * 1.5);
+                height: 56px;
+                width: skipbtn-row.preferred-width * self.k;
+                x: parent.width - 28px - skipbtn-row.preferred-width;
+                y: parent.height - (root.controls-visible ? 172px : 92px);
+                animate y { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+                border-radius: skip-ta.pressed ? Shape.medium : self.height / 2;
+                animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+                background: Media.inverse-surface;
+                clip: true;
+                accessible-role: button;
+                accessible-label: root.skip-label;
+                accessible-action-default => { root.skip-pressed(); }
+                Rectangle {
+                    background: Media.inverse-on-surface.with-alpha(skip-ta.has-hover ? State.hover : 0);
+                }
+                Ripple {
+                    border-radius: parent.border-radius;
+                    pressed: skip-ta.pressed;
+                    px: skip-ta.pressed-x;
+                    py: skip-ta.pressed-y;
+                    tint: Media.inverse-on-surface;
+                }
+                skipbtn-row := HorizontalLayout {
+                    x: 0;
+                    width: self.preferred-width;
+                    padding-left: 24px;
+                    padding-right: 20px;
+                    spacing: 8px;
+                    Text {
+                        text: root.skip-label;
+                        color: Media.inverse-on-surface;
+                        font-size: Type.title-medium;
+                        font-weight: Type.medium;
+                        vertical-alignment: center;
+                    }
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.right;
+                        size: 22px;
+                        color: Media.inverse-on-surface;
+                    }
+                }
+                skip-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.skip-pressed(); }
+                }
+            }
+
+            // Next episode: the episode's still with a play button whose
+            // fill counts down to autoplay; "Watch credits" closes it.
+            next-card := Rectangle {
+                property <float> k: root.next-visible && root.error == "" ? 1 : 0;
+                animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+                visible: self.k > 0.01;
+                opacity: min(1, self.k * 1.5);
+                width: 400px;
+                height: next-col.preferred-height;
+                x: parent.width - self.width - 28px;
+                y: parent.height - self.height - (root.controls-visible ? 116px : 36px) + 24px * (1 - self.k);
+                animate y { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+                border-radius: Shape.extra-large;
+                background: Media.container;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #00000080;
+                accessible-role: AccessibleRole.groupbox;
+                accessible-label: @tr("Ďalšia epizóda");
+                next-col := VerticalLayout {
+                    padding: 12px;
+                    spacing: 12px;
+                    Rectangle {
+                        height: 360px * 9 / 16 + 16px;
+                        border-radius: Shape.large;
+                        clip: true;
+                        background: Media.scrim;
+                        Image {
+                            source: root.next-image;
+                            image-fit: cover;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                        Rectangle {
+                            background: @linear-gradient(0deg, Media.scrim.with-alpha(0.75) 0%, Media.scrim.with-alpha(0) 60%);
+                        }
+                        VerticalLayout {
+                            padding: 14px;
+                            alignment: end;
+                            Text {
+                                text: @tr("Ďalšia epizóda");
+                                color: Media.on-surface-variant;
+                                font-size: Type.label-large;
+                            }
+                            Text {
+                                text: root.next-title;
+                                color: Media.on-surface;
+                                font-size: Type.title-medium;
+                                font-weight: Type.medium;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        // Play now: the fill grows left to right with the countdown.
+                        play-next := Rectangle {
+                            horizontal-stretch: 1;
+                            height: 48px;
+                            border-radius: pn-ta.pressed ? Shape.medium : self.height / 2;
+                            animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+                            background: Media.primary-container;
+                            clip: true;
+                            accessible-role: button;
+                            accessible-label: @tr("Prehrať ďalšiu epizódu");
+                            accessible-action-default => { root.next-play(); }
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * root.next-progress;
+                                // A darker layer of the same color keeps the label readable.
+                                background: Media.on-primary-container.with-alpha(0.22);
+                                animate width { duration: 100ms; }
+                            }
+                            Rectangle {
+                                background: Media.on-primary-container.with-alpha(pn-ta.has-hover ? State.hover : 0);
+                            }
+                            Ripple {
+                                border-radius: parent.border-radius;
+                                pressed: pn-ta.pressed;
+                                px: pn-ta.pressed-x;
+                                py: pn-ta.pressed-y;
+                                tint: Media.on-primary-container;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 8px;
+                                Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    icon: Icons.play;
+                                    filled: true;
+                                    size: 22px;
+                                    color: Media.on-primary-container;
+                                }
+                                Text {
+                                    text: @tr("Prehrať teraz");
+                                    color: Media.on-primary-container;
+                                    font-size: Type.label-large;
+                                    font-weight: Type.medium;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            pn-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.next-play(); }
+                            }
+                        }
+                        dismiss-next := Rectangle {
+                            width: dn-text.preferred-width + 40px;
+                            height: 48px;
+                            border-radius: dn-ta.pressed ? Shape.medium : self.height / 2;
+                            animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+                            border-width: 1px;
+                            border-color: Media.on-surface-variant.with-alpha(0.5);
+                            clip: true;
+                            accessible-role: button;
+                            accessible-label: dn-text.text;
+                            accessible-action-default => { root.next-dismiss(); }
+                            Rectangle {
+                                background: Media.on-surface.with-alpha(dn-ta.has-hover ? State.hover : 0);
+                            }
+                            Ripple {
+                                border-radius: parent.border-radius;
+                                pressed: dn-ta.pressed;
+                                px: dn-ta.pressed-x;
+                                py: dn-ta.pressed-y;
+                                tint: Media.on-surface;
+                            }
+                            dn-text := Text {
+                                text: @tr("Pozerať titulky");
+                                color: Media.on-surface;
+                                font-size: Type.label-large;
+                                font-weight: Type.medium;
+                            }
+                            dn-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.next-dismiss(); }
+                            }
+                        }
+                    }
+                }
+            }
+
             Rectangle {
                 opacity: root.controls-visible ? 1 : 0;
                 visible: self.opacity > 0.01;
