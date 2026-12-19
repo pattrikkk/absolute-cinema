@@ -801,3 +801,9 @@ msgstr "Output"
 
 msgid "Windows HDR zapnuté · SDR obraz kódovaný pre sRGB"
 msgstr "Windows HDR on · SDR picture encoded for sRGB"
+
+msgid "Stabilná snímková frekvencia"
+msgstr "Steady frame rate"
+
+msgid "Kreslí okno stále pri frekvencii monitora, aby VRR (G-Sync, FreeSync) neblikalo. Mierne viac práce pre grafickú kartu."
+msgstr "Draws the window continuously at the monitor's refresh rate so VRR (G-Sync, FreeSync) doesn't flicker. Slightly more GPU work."

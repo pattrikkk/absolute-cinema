@@ -37,6 +37,9 @@ pub struct Settings {
     pub cache_mb: u32,
     /// Unit the cache is shown in: 0 = MB, 1 = GB.
     pub cache_unit: i32,
+    /// Variable frame rate: the window is redrawn only when something
+    /// changes. Off (the default) keeps a steady frame rate for VRR displays.
+    pub variable_fps: bool,
 }
 
 impl Settings {

@@ -34,6 +34,13 @@ thread_local! {
 }
 
 pub fn install(ui: &crate::AppWindow) {
+    ui.set_steady_fps(!crate::store::get().variable_fps);
+    crate::perf::set_steady(!crate::store::get().variable_fps);
+    ui.on_set_steady_fps(|on| {
+        crate::store::update(|s| s.variable_fps = !on);
+        crate::perf::set_steady(on);
+        crate::with_ui(|ui| ui.set_steady_fps(on));
+    });
     show_network(ui);
     ui.on_speed_accepted(|text| {
         match number(&text) {

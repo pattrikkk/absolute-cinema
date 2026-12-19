@@ -111,7 +111,7 @@ fn summary() {
             drops - t.last_drops,
             dec - t.last_decoder_drops,
             t.stalls,
-            crate::perf::memory().0 / 1_000_000,
+            crate::perf::memory().0,
         );
         t.last_drops = drops;
         t.last_decoder_drops = dec;

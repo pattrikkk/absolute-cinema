@@ -5,7 +5,7 @@
 use crate::{AppWindow, PLAYER, VIDEO_ALIVE, video::VideoRenderer};
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 use std::cell::RefCell;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 thread_local! {
@@ -138,6 +138,18 @@ impl Stats {
     }
 }
 
+/// Steady frame rate: every frame requests the next one, paced by vsync
+/// (swap interval 1), so a VRR display runs at a constant refresh rate.
+static STEADY: AtomicBool = AtomicBool::new(false);
+static STEADY_DIRTY: AtomicBool = AtomicBool::new(true);
+
+pub fn set_steady(on: bool) {
+    if STEADY.swap(on, Ordering::SeqCst) != on {
+        STEADY_DIRTY.store(true, Ordering::SeqCst);
+        crate::with_ui(|ui| ui.window().request_redraw());
+    }
+}
+
 pub fn install(ui: &AppWindow, started: Instant) -> Result<(), slint::SetRenderingNotifierError> {
     let weak = ui.as_weak();
     let mut stats = Stats::new(started);
@@ -147,12 +159,22 @@ pub fn install(ui: &AppWindow, started: Instant) -> Result<(), slint::SetRenderi
     let mut dwm_pacing = false;
 
     ui.window().set_rendering_notifier(move |state, api| match state {
-        RenderingState::RenderingSetup => pacing_checked = false,
+        RenderingState::RenderingSetup => {
+            pacing_checked = false;
+            STEADY_DIRTY.store(true, Ordering::SeqCst);
+        }
         RenderingState::BeforeRendering => {
             if !pacing_checked {
                 pacing_checked = true;
                 if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
                     dwm_pacing = pacing::use_compositor_pacing(*get_proc_address);
+                }
+            }
+            if STEADY_DIRTY.swap(false, Ordering::SeqCst) && !dwm_pacing {
+                if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                    // Steady: wait for vsync on every swap. Otherwise leave it
+                    // to the driver (what measured best for video).
+                    pacing::set_swap_interval(*get_proc_address, if STEADY.load(Ordering::SeqCst) { 1 } else { -2 });
                 }
             }
             if dwm_pacing {
@@ -187,6 +209,11 @@ pub fn install(ui: &AppWindow, started: Instant) -> Result<(), slint::SetRenderi
         RenderingState::AfterRendering => {
             if let Some(v) = &video {
                 v.report_swap();
+            }
+            if STEADY.load(Ordering::Relaxed) {
+                if let Some(ui) = weak.upgrade() {
+                    ui.window().request_redraw();
+                }
             }
             if let Some(text) = stats.frame_done() {
                 if let Some(ui) = weak.upgrade() {
@@ -225,6 +252,26 @@ mod pacing {
         swap_interval(0) != 0
     }
 
+    /// interval -2 = back to the driver's own setting.
+    pub fn set_swap_interval(get_proc_address: &dyn Fn(&CStr) -> *const c_void, interval: i32) {
+        static DRIVER: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+        let get = get_proc_address(c"wglGetSwapIntervalEXT");
+        let set = get_proc_address(c"wglSwapIntervalEXT");
+        if set.is_null() {
+            return;
+        }
+        let set: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(set) };
+        let driver = *DRIVER.get_or_init(|| {
+            if get.is_null() {
+                1
+            } else {
+                let get: extern "system" fn() -> i32 = unsafe { std::mem::transmute(get) };
+                get()
+            }
+        });
+        set(if interval == -2 { driver } else { interval });
+    }
+
     pub fn wait_for_compositor() {
         unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() };
     }
@@ -236,6 +283,7 @@ mod pacing {
     pub fn use_compositor_pacing(_: &dyn Fn(&CStr) -> *const c_void) -> bool {
         false
     }
+    pub fn set_swap_interval(_: &dyn Fn(&CStr) -> *const c_void, _: i32) {}
     pub fn wait_for_compositor() {}
 }
 

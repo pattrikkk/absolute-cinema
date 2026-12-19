@@ -9,6 +9,7 @@ SRC = pathlib.Path("ui/icons-src")
 ICONS = {
     "home": ("home", False), "home-fill": ("home", True),
     "add": ("add", False),
+    "login": ("login", False),
     "movie": ("movie", False), "movie-fill": ("movie", True),
     "tv": ("tv", False), "tv-fill": ("tv", True),
     "search": ("search", False), "search-fill": ("search", True),

@@ -753,6 +753,7 @@ export component Switch inherits Rectangle {
         border-radius: 20px;
         background: (root.checked ? Theme.primary : Theme.on-surface).with-alpha(
             ta.pressed ? State.pressed : ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+        animate background { duration: Motion.short4; easing: Easing.standard; }
     }
     Rectangle {
         x: root.cx - root.handle / 2;
@@ -826,6 +827,7 @@ export component SegmentedButton inherits Rectangle {
                 border-radius: parent.border-radius;
                 background: (i == root.selected ? Theme.on-secondary-container : Theme.on-surface).with-alpha(
                     sta.pressed ? State.pressed : sta.has-hover ? State.hover : sfs.has-focus ? State.focus : 0);
+                animate background { duration: Motion.short4; easing: Easing.standard; }
             }
         }
         if i > 0 : Rectangle {
@@ -908,6 +910,9 @@ export component TextField inherits VerticalLayout {
     in property <bool> action-busy;
     callback accepted(string);
     callback action();
+    // Sides joined to a neighbouring field in a group (small corners).
+    in property <bool> join-left;
+    in property <bool> join-right;
     property <bool> has-action: root.action-text != "" || root.action-icon != "";
     property <bool> focused: input.has-focus;
     property <bool> floated: root.focused || root.text != "";
@@ -930,10 +935,11 @@ export component TextField inherits VerticalLayout {
         horizontal-stretch: 1;
         property <length> outer: root.focused ? self.height / 2 : Shape.large;
         // The side joined to the action stays small (split button seam).
-        property <length> inner: root.has-action ? 6px : self.outer;
+        property <length> inner: root.has-action || root.join-right ? 6px : self.outer;
+        property <length> left: root.join-left ? 6px : self.outer;
         animate outer { duration: Motion.spatial-default; easing: Easing.spatial-default; }
-        border-top-left-radius: self.outer;
-        border-bottom-left-radius: self.outer;
+        border-top-left-radius: self.left;
+        border-bottom-left-radius: self.left;
         border-top-right-radius: self.inner;
         border-bottom-right-radius: self.inner;
         background: !root.enabled ? Theme.on-surface.with-alpha(0.04)
@@ -1119,8 +1125,11 @@ export component TextField inherits VerticalLayout {
             }
             if !root.action-busy : Icon {
                 y: (parent.height - self.height) / 2;
-                icon: root.action-icon != "" ? root.action-icon : root.action-open ? Icons.arrow-up : Icons.arrow-down;
+                icon: root.action-icon != "" ? root.action-icon : Icons.arrow-down;
                 color: act.content;
+                // The arrow turns over while the menu is open.
+                transform-rotation: root.action-icon == "" && root.action-open ? 180deg : 0deg;
+                animate transform-rotation { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
             }
         }
         act-ta := TouchArea {
@@ -1260,6 +1269,7 @@ export component RailItem inherits Rectangle {
             border-radius: parent.border-radius;
             background: (root.selected ? Theme.on-secondary-container : Theme.on-surface).with-alpha(
                 ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+            animate background { duration: Motion.short4; easing: Easing.standard; }
         }
         Ripple {
             border-radius: parent.border-radius;
@@ -1364,6 +1374,7 @@ export component Snackbar inherits Rectangle {
                 height: 40px;
                 border-radius: 20px;
                 background: Theme.inverse-primary.with-alpha(act-ta.pressed ? State.pressed : act-ta.has-hover ? State.hover : 0);
+                animate background { duration: Motion.short4; easing: Easing.standard; }
                 accessible-role: button;
                 accessible-label: root.action;
                 accessible-action-default => { root.action-clicked(); }
@@ -1387,6 +1398,7 @@ export component Snackbar inherits Rectangle {
                 height: 40px;
                 border-radius: 20px;
                 background: Theme.inverse-on-surface.with-alpha(x-ta.pressed ? State.pressed : x-ta.has-hover ? State.hover : 0);
+                animate background { duration: Motion.short4; easing: Easing.standard; }
                 accessible-role: button;
                 accessible-label: @tr("Zavrieť");
                 accessible-action-default => { root.dismiss(); }
@@ -1631,24 +1643,15 @@ export component MenuButton inherits Rectangle {
             font-weight: Type.medium;
             vertical-alignment: center;
         }
-        // The chevron flips: the down arrow slides up and fades out while the
-        // up arrow slides in.
+        // The chevron turns over (180°) with the spring while open.
         Rectangle {
             width: 24px;
-            clip: true;
             Icon {
-                y: (parent.height - self.height) / 2 - 8px * root.k;
+                y: (parent.height - self.height) / 2;
                 icon: Icons.arrow-down;
                 size: 24px;
                 color: root.content;
-                opacity: 1 - root.k;
-            }
-            Icon {
-                y: (parent.height - self.height) / 2 + 8px * (1 - root.k);
-                icon: Icons.arrow-up;
-                size: 24px;
-                color: root.content;
-                opacity: root.k;
+                transform-rotation: 180deg * root.k;
             }
         }
     }
@@ -1691,6 +1694,7 @@ export component MenuItem inherits Rectangle {
     Rectangle {
         border-radius: parent.border-radius;
         background: root.content.with-alpha(ta.has-hover ? State.hover : 0);
+        animate background { duration: Motion.short4; easing: Easing.standard; }
     }
     Ripple {
         border-radius: parent.border-radius;

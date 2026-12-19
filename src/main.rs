@@ -62,6 +62,7 @@ thread_local! {
     static UI: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
     static STATE: RefCell<State> = RefCell::new(State::default());
     static HIDE_TIMER: slint::Timer = slint::Timer::default();
+    static CLICK_TIMER: slint::Timer = slint::Timer::default();
     // Track menus keep their models: rows are updated in place, so a pick
     // animates (selection pill, ripple) instead of rebuilding the list.
     static AUDIO_ROWS: Rc<slint::VecModel<TrackItem>> = Rc::new(slint::VecModel::default());
@@ -683,6 +684,20 @@ fn wire_callbacks(ui: &AppWindow) {
         }
         show_controls();
     });
+    // A click on the video pauses only once no second click follows (the
+    // system double-click time), so a double click just toggles fullscreen.
+    ui.on_video_clicked(|| {
+        let wait = Duration::from_millis(double_click_ms());
+        CLICK_TIMER.with(|t| {
+            t.start(slint::TimerMode::SingleShot, wait, || {
+                with_ui(|ui| ui.invoke_toggle_pause());
+            })
+        });
+    });
+    ui.on_video_double_clicked(|| {
+        CLICK_TIMER.with(|t| t.stop());
+        with_ui(|ui| ui.invoke_toggle_fullscreen());
+    });
     ui.on_seek_to(|t| seek_to(t as f64));
     CACHED.with(|m| ui.set_cached_ranges(slint::ModelRc::from(m.clone())));
     // Dragging the bar: keyframe seeks (fast) at most every 80 ms, so the
@@ -975,6 +990,8 @@ fn player_back() {
     preview::clear();
     set_fullscreen(false);
     HIDE_TIMER.with(|t| t.stop());
+    CLICK_TIMER.with(|t| t.stop());
+    set_cursor_hidden(false);
     let position = with_ui_get(|ui| ui.get_position() as f64).unwrap_or(0.0);
     if position > 0.0 {
         track(position, false);
@@ -1005,13 +1022,32 @@ fn set_fullscreen(fs: bool) {
     });
 }
 
+fn double_click_ms() -> u64 {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetDoubleClickTime() -> u32;
+    }
+    (unsafe { GetDoubleClickTime() } as u64).clamp(150, 500)
+}
+
+/// Hides the mouse pointer over the window right away (the cursor property
+/// of the video area only takes effect on the next pointer move).
+fn set_cursor_hidden(hidden: bool) {
+    use slint::winit_030::WinitWindowAccessor;
+    with_ui(|ui| {
+        ui.window().with_winit_window(|w| w.set_cursor_visible(!hidden));
+    });
+}
+
 /// Show the player controls and hide them again after 2.5 s without input,
 /// unless the pointer is on a control or playback is paused.
 fn show_controls() {
     with_ui(|ui| ui.set_controls_visible(true));
+    set_cursor_hidden(false);
     HIDE_TIMER.with(|t| {
         t.start(slint::TimerMode::SingleShot, Duration::from_millis(2500), || {
             let mut again = false;
+            let mut hide = false;
             with_ui(|ui| {
                 if ui.get_page() != 2 || ui.get_paused() {
                     return;
@@ -1020,10 +1056,14 @@ fn show_controls() {
                     again = true;
                 } else {
                     ui.set_controls_visible(false);
+                    hide = true;
                 }
             });
             if again {
                 show_controls();
+            }
+            if hide {
+                set_cursor_hidden(true);
             }
         })
     });

@@ -187,13 +187,19 @@ component PosterCard inherits Rectangle {
             animate opacity { duration: Motion.short4; }
         }
         // Title on hover or keyboard focus, on a scrim so it reads over any poster.
-        if (ta.has-hover || root.focused) && root.full : Rectangle {
+        if root.full : Rectangle {
+            property <bool> on: ta.has-hover || root.focused;
             y: parent.height - self.height;
             height: min(parent.height, 96px);
+            opacity: self.on ? 1 : 0;
+            animate opacity { duration: Motion.effects-fast; easing: Easing.effects-fast; }
+            visible: self.opacity > 0.01;
             background: @linear-gradient(0deg, Theme.scrim.with-alpha(0.85) 0%, Theme.scrim.with-alpha(0) 100%);
             Text {
+                property <length> lift: parent.on ? 0px : 8px;
+                animate lift { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
                 x: 14px;
-                y: parent.height - self.height - 14px;
+                y: parent.height - self.height - 14px + self.lift;
                 width: parent.width - 28px;
                 text: root.data.title;
                 color: Media.on-surface;
@@ -204,6 +210,7 @@ component PosterCard inherits Rectangle {
         }
         Rectangle {
             background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+            animate background { duration: Motion.short4; easing: Easing.standard; }
         }
         Ripple {
             border-radius: parent.border-radius;
@@ -379,6 +386,13 @@ component HeroBanner inherits Rectangle {
         Rectangle {
             background: @linear-gradient(0deg, Theme.surface 0%, Theme.surface.with-alpha(0.85) 22%, Theme.surface.with-alpha(0) 55%);
         }
+        // The image's last row can show past the gradient's (fractional
+        // heights); a solid strip closes the edge.
+        Rectangle {
+            y: parent.height - 3px;
+            height: 4px;
+            background: Theme.surface;
+        }
     }
     VerticalLayout {
         x: root.pad;
@@ -487,6 +501,7 @@ component ContinueCard inherits Rectangle {
         }
         Rectangle {
             background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+            animate background { duration: Motion.short4; easing: Easing.standard; }
         }
         Ripple {
             border-radius: parent.border-radius;
@@ -680,6 +695,7 @@ component MenuRow inherits Rectangle {
     Rectangle {
         border-radius: parent.border-radius;
         background: root.content.with-alpha(ta.has-hover ? State.hover : 0);
+        animate background { duration: Motion.short4; easing: Easing.standard; }
     }
     Ripple {
         border-radius: parent.border-radius;
@@ -821,6 +837,7 @@ component EpisodeRow inherits Rectangle {
         Rectangle {
             border-radius: parent.border-radius;
             background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+            animate background { duration: Motion.short4; easing: Easing.standard; }
         }
         Ripple {
             border-radius: parent.border-radius;
@@ -992,6 +1009,7 @@ component FilterChip inherits Rectangle {
         border-radius: parent.border-radius;
         background: (root.selected ? Theme.on-secondary-container : Theme.on-surface-variant)
             .with-alpha(ta.has-hover ? State.hover : 0);
+        animate background { duration: Motion.short4; easing: Easing.standard; }
     }
     Ripple {
         border-radius: parent.border-radius;
@@ -1108,6 +1126,7 @@ component StreamRow inherits Rectangle {
         Rectangle {
             border-radius: parent.border-radius;
             background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+            animate background { duration: Motion.short4; easing: Easing.standard; }
         }
         Ripple {
             border-radius: parent.border-radius;
@@ -1422,6 +1441,7 @@ component RailSearchButton inherits Rectangle {
     Rectangle {
         border-radius: parent.border-radius;
         background: root.content.with-alpha(ta.has-hover ? State.hover : fs.has-focus ? State.focus : 0);
+        animate background { duration: Motion.short4; easing: Easing.standard; }
     }
     Ripple {
         border-radius: parent.border-radius;
@@ -1484,6 +1504,7 @@ component QuickRow inherits Rectangle {
     Rectangle {
         border-radius: parent.border-radius;
         background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+        animate background { duration: Motion.short4; easing: Easing.standard; }
     }
     Ripple {
         border-radius: parent.border-radius;
@@ -1552,6 +1573,8 @@ export component AppWindow inherits Window {
     in-out property <bool> system-dark: true;
     in property <color> seed-color: #8b6cff;
     in property <bool> seed-windows;
+    in property <bool> steady-fps;
+    callback set-steady-fps(bool);
     in property <bool> has-windows-accent;
     in property <string> seed-text;
     in property <string> seed-error;
@@ -1673,6 +1696,14 @@ export component AppWindow inherits Window {
     in property <[TrackItem]> sub-tracks;
     // Open player menu: 0 none, 1 audio tracks, 2 subtitles.
     in-out property <int> track-menu;
+    // The menu's content: the last one opened, kept while it closes (so
+    // closing the gear menu does not flash the subtitles list).
+    property <int> menu-kind: 2;
+    changed track-menu => {
+        if root.track-menu != 0 {
+            root.menu-kind = root.track-menu;
+        }
+    }
     in property <string> sub-delay-text: "0,0 s";
     in property <bool> sub-delay-zero: true;
     in property <bool> fullscreen;
@@ -1742,6 +1773,8 @@ export component AppWindow inherits Window {
     callback snack-action-clicked();
     callback snack-closed();
     callback toggle-pause();
+    callback video-clicked();
+    callback video-double-clicked();
     callback seek-to(float);
     callback seek-relative(float);
     callback set-volume(float);
@@ -2261,7 +2294,6 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             padding: 8px;
                             padding-top: 12px;
-                            spacing: 8px;
                             TextField {
                                 horizontal-stretch: 1;
                                 label: @tr("Vlastná URL alebo súbor");
@@ -2270,16 +2302,10 @@ export component AppWindow inherits Window {
                                 container: Theme.surface-container-low;
                                 text <=> root.url-input;
                                 accepted(text) => { root.play-url(text); }
-                            }
-                            VerticalLayout {
-                                alignment: start;
-                                padding-top: 8px;
-                                Button {
-                                    text: @tr("Prehrať");
-                                    variant: 2;
-                                    enabled: root.url-input != "";
-                                    clicked => { root.play-url(root.url-input); }
-                                }
+                                action-icon: Icons.play;
+                                action-label: @tr("Prehrať");
+                                action-enabled: root.url-input != "";
+                                action => { root.play-url(root.url-input); }
                             }
                         }
                     }
@@ -2380,6 +2406,21 @@ export component AppWindow inherits Window {
                                 root.lang-menu-y = self.absolute-position.y + self.height + 4px;
                                 root.lang-menu-w = self.width;
                                 root.lang-menu-open = !root.lang-menu-open;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        ItemText {
+                            headline: @tr("Stabilná snímková frekvencia");
+                            supporting: @tr("Kreslí okno stále pri frekvencii monitora, aby VRR (G-Sync, FreeSync) neblikalo. Mierne viac práce pre grafickú kartu.");
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Switch {
+                                label: @tr("Stabilná snímková frekvencia");
+                                checked: root.steady-fps;
+                                toggled(on) => { root.set-steady-fps(on); }
                             }
                         }
                     }
@@ -2600,12 +2641,14 @@ export component AppWindow inherits Window {
                         }
                     }
                     Rectangle { height: 8px; }
+                    // One group: e-mail | password | import (joined, small inner corners).
                     HorizontalLayout {
-                        spacing: 12px;
+                        spacing: 2px;
                         TextField {
                             horizontal-stretch: 1;
                             label: @tr("E-mail účtu Stremio");
                             leading-icon: Icons.mail;
+                            join-right: true;
                             text <=> root.stremio-email;
                         }
                         TextField {
@@ -2613,18 +2656,14 @@ export component AppWindow inherits Window {
                             label: @tr("Heslo");
                             leading-icon: Icons.key;
                             password: true;
+                            join-left: true;
                             text <=> root.stremio-password;
                             accepted(text) => { root.import-stremio(root.stremio-email, text); }
-                        }
-                        VerticalLayout {
-                            alignment: start;
-                            padding-top: 8px;
-                            Button {
-                                text: @tr("Importovať zo Stremia");
-                                variant: 1;
-                                enabled: !root.import-busy;
-                                clicked => { root.import-stremio(root.stremio-email, root.stremio-password); }
-                            }
+                            action-icon: Icons.login;
+                            action-label: @tr("Importovať zo Stremia");
+                            action-enabled: !root.import-busy && root.stremio-email != "" && root.stremio-password != "";
+                            action-busy: root.import-busy;
+                            action => { root.import-stremio(root.stremio-email, root.stremio-password); }
                         }
                     }
                     Text {
@@ -2645,26 +2684,16 @@ export component AppWindow inherits Window {
                         title: @tr("TMDB");
                         hint: @tr("Niektoré pluginy potrebujú vlastný API kľúč (zadarmo na themoviedb.org).");
                     }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        TextField {
-                            horizontal-stretch: 1;
-                            label: @tr("TMDB API kľúč (v3)");
-                            leading-icon: Icons.key;
-                            supporting: @tr("Ukladá sa len v tomto počítači.");
-                            password: true;
-                            text <=> root.tmdb-key;
-                            accepted(text) => { root.save-tmdb-key(text); }
-                        }
-                        VerticalLayout {
-                            alignment: start;
-                            padding-top: 8px;
-                            Button {
-                                text: @tr("Uložiť");
-                                variant: 1;
-                                clicked => { root.save-tmdb-key(root.tmdb-key); }
-                            }
-                        }
+                    TextField {
+                        label: @tr("TMDB API kľúč (v3)");
+                        leading-icon: Icons.key;
+                        supporting: @tr("Ukladá sa len v tomto počítači.");
+                        password: true;
+                        text <=> root.tmdb-key;
+                        accepted(text) => { root.save-tmdb-key(text); }
+                        action-icon: Icons.check;
+                        action-label: @tr("Uložiť");
+                        action => { root.save-tmdb-key(root.tmdb-key); }
                     }
                     Rectangle { height: 24px; }
                     Text {
@@ -2712,8 +2741,10 @@ export component AppWindow inherits Window {
                 mouse-cursor: root.controls-visible ? MouseCursor.default : MouseCursor.none;
                 changed mouse-x => { root.activity(); }
                 changed mouse-y => { root.activity(); }
-                clicked => { root.toggle-pause(); }
-                double-clicked => { root.toggle-fullscreen(); }
+                // One click pauses after a short wait; a double click only
+                // toggles fullscreen (the pending pause is dropped).
+                clicked => { root.video-clicked(); }
+                double-clicked => { root.video-double-clicked(); }
             }
             if (root.loading || root.buffering) && root.error == "" : LoadingIndicator {
                 size: 72px;
@@ -2811,15 +2842,27 @@ export component AppWindow inherits Window {
             // square up while pressed.
             skip-btn := Rectangle {
                 property <bool> show: root.skip-label != "" && root.error == "" && !root.next-visible && !root.loading && !root.buffering;
+                // Grows in with the spring; on the way out it keeps its size
+                // and label and just fades and sinks a little.
                 property <float> k: self.show ? 1 : 0;
-                animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+                animate k { duration: self.show ? Motion.spatial-default : Motion.short4; easing: Easing.standard; }
+                property <float> grow: self.show ? 1 : 0;
+                animate grow { duration: self.show ? Motion.spatial-default : 0ms; easing: Easing.spatial-default; }
+                property <string> label;
+                property <string> cur: root.skip-label;
+                init => { self.label = root.skip-label; }
+                changed cur => {
+                    if self.cur != "" {
+                        self.label = self.cur;
+                    }
+                }
                 visible: self.k > 0.01;
-                opacity: min(1, self.k * 1.5);
+                opacity: self.show ? min(1, self.k * 1.5) : self.k;
                 height: 56px;
-                width: skipbtn-row.preferred-width * self.k;
+                width: skipbtn-row.preferred-width * (self.show ? max(self.grow, 0.0) : 1);
                 x: parent.width - 28px - skipbtn-row.preferred-width;
                 // Clear of the seek bar (its top is 128px from the bottom).
-                y: parent.height - (root.controls-visible ? 196px : 92px);
+                y: parent.height - (root.controls-visible ? 196px : 92px) + (self.show ? 0px : 12px * (1 - self.k));
                 animate y { duration: Motion.spatial-default; easing: Easing.spatial-default; }
                 border-radius: skip-ta.pressed ? Shape.medium : self.height / 2;
                 animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
@@ -2830,6 +2873,7 @@ export component AppWindow inherits Window {
                 accessible-action-default => { root.skip-pressed(); }
                 Rectangle {
                     background: Media.inverse-on-surface.with-alpha(skip-ta.has-hover ? State.hover : 0);
+                    animate background { duration: Motion.short4; easing: Easing.standard; }
                 }
                 Ripple {
                     border-radius: parent.border-radius;
@@ -2845,7 +2889,7 @@ export component AppWindow inherits Window {
                     padding-right: 20px;
                     spacing: 8px;
                     Text {
-                        text: root.skip-label;
+                        text: skip-btn.label;
                         color: Media.inverse-on-surface;
                         font-size: Type.title-medium;
                         font-weight: Type.medium;
@@ -2860,6 +2904,7 @@ export component AppWindow inherits Window {
                 }
                 skip-ta := TouchArea {
                     mouse-cursor: pointer;
+                    enabled: skip-btn.show;
                     clicked => { root.skip-pressed(); }
                 }
             }
@@ -2938,6 +2983,7 @@ export component AppWindow inherits Window {
                             }
                             Rectangle {
                                 background: Media.on-primary-container.with-alpha(pn-ta.has-hover ? State.hover : 0);
+                                animate background { duration: Motion.short4; easing: Easing.standard; }
                             }
                             Ripple {
                                 border-radius: parent.border-radius;
@@ -2982,6 +3028,7 @@ export component AppWindow inherits Window {
                             accessible-action-default => { root.next-dismiss(); }
                             Rectangle {
                                 background: Media.on-surface.with-alpha(dn-ta.has-hover ? State.hover : 0);
+                                animate background { duration: Motion.short4; easing: Easing.standard; }
                             }
                             Ripple {
                                 border-radius: parent.border-radius;
@@ -3100,20 +3147,20 @@ export component AppWindow inherits Window {
                     y: right-pill.absolute-position.y - parent.absolute-position.y - 2px - self.height + self.lift;
                     width: right-pill.width;
                     bottom-radius: 6px;
-                    toggle-text: root.track-menu == 3 ? @tr("Štatistiky pre expertov") : "";
+                    toggle-text: root.menu-kind == 3 ? @tr("Štatistiky pre expertov") : "";
                     toggle-on: root.stats-on;
                     toggled(v) => { root.stats-toggled(v); }
                     open: root.track-menu != 0 && root.controls-visible;
-                    title: root.track-menu == 1 ? @tr("Zvuková stopa") : root.track-menu == 3 ? @tr("Kvalita") : @tr("Titulky");
-                    items: root.track-menu == 1 ? root.audio-tracks : root.track-menu == 3 ? root.quality-items : root.sub-tracks;
-                    status: root.track-menu == 3 ? root.quality-status : "";
-                    offset: root.track-menu == 2;
+                    title: root.menu-kind == 1 ? @tr("Zvuková stopa") : root.menu-kind == 3 ? @tr("Kvalita") : @tr("Titulky");
+                    items: root.menu-kind == 1 ? root.audio-tracks : root.menu-kind == 3 ? root.quality-items : root.sub-tracks;
+                    status: root.menu-kind == 3 ? root.quality-status : "";
+                    offset: root.menu-kind == 2;
                     delay-text: root.sub-delay-text;
                     delay-zero: root.sub-delay-zero;
                     pick(id) => {
-                        if root.track-menu == 1 {
+                        if root.menu-kind == 1 {
                             root.select-audio(id);
-                        } else if root.track-menu == 3 {
+                        } else if root.menu-kind == 3 {
                             root.quality-pick(id);
                         } else {
                             root.select-sub(id);
@@ -3423,6 +3470,7 @@ export component AppWindow inherits Window {
                         height: 48px;
                         border-radius: Shape.medium;
                         background: Theme.on-surface.with-alpha(all-ta.has-hover ? State.hover : 0);
+                        animate background { duration: Motion.short4; easing: Easing.standard; }
                         Ripple {
                             border-radius: parent.border-radius;
                             pressed: all-ta.pressed;
@@ -3571,6 +3619,11 @@ export component AppWindow inherits Window {
         // rows, growing in from the pointer with a spring.
         if Home.menu-open : TouchArea {
             clicked => { Home.menu-open = false; }
+            // Scrolling closes the menu (and still scrolls the page).
+            scroll-event(e) => {
+                Home.menu-open = false;
+                reject
+            }
             pointer-event(ev) => {
                 if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
                     Home.menu-open = false;

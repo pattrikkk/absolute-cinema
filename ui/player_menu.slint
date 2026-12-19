@@ -46,6 +46,7 @@ component TrackRow inherits Rectangle {
             border-bottom-right-radius: parent.rb;
             background: (root.data.selected ? Media.on-primary-container : Media.on-surface)
                 .with-alpha(ta.has-hover ? State.hover : 0);
+            animate background { duration: Motion.short4; easing: Easing.standard; }
         }
         Ripple {
             // The largest corner keeps it inside the row.
@@ -142,6 +143,7 @@ component Segment inherits Rectangle {
         border-top-right-radius: parent.border-top-right-radius;
         border-bottom-right-radius: parent.border-bottom-right-radius;
         background: Media.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+        animate background { duration: Motion.short4; easing: Easing.standard; }
     }
     Ripple {
         // The largest corner keeps it inside the segment.
