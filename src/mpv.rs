@@ -217,6 +217,9 @@ pub enum PlayerEvent {
     HwDec(String),
     /// Transfer curve of the decoded video ("pq", "hlg", "bt.1886", …).
     Transfer(String),
+    /// Color matrix of the decoded video ("dolbyvision" for Dolby Vision
+    /// profile 5, even when the container doesn't say so).
+    Matrix(String),
     /// The file's chapters as JSON ([{title, time}, …]).
     Chapters(String),
     Dropped(i64),
@@ -301,7 +304,7 @@ impl Player {
         if rc < 0 {
             return Err(format!("mpv_initialize: {}", api.error(rc)));
         }
-        let observed: [(&str, c_int); 15] = [
+        let observed: [(&str, c_int); 16] = [
             ("time-pos", FORMAT_DOUBLE),
             ("duration", FORMAT_DOUBLE),
             ("pause", FORMAT_FLAG),
@@ -319,6 +322,7 @@ impl Player {
             ("demuxer-cache-state", FORMAT_STRING),
             // Transfer curve of the decoded video (pq / hlg = HDR).
             ("video-dec-params/gamma", FORMAT_STRING),
+            ("video-dec-params/colormatrix", FORMAT_STRING),
         ];
         for (i, (name, fmt)) in observed.iter().enumerate() {
             let c = CString::new(*name).unwrap();
@@ -444,6 +448,7 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
             "sid" => Some(PlayerEvent::SubId("no".into())),
             "track-list" => Some(PlayerEvent::Tracks(crate::tracks::parse("[]"))),
             "video-dec-params/gamma" => Some(PlayerEvent::Transfer(String::new())),
+            "video-dec-params/colormatrix" => Some(PlayerEvent::Matrix(String::new())),
             _ => None,
         };
     }
@@ -488,6 +493,10 @@ unsafe fn property_event(p: &EventProperty) -> Option<PlayerEvent> {
             ("video-dec-params/gamma", FORMAT_STRING) => {
                 let s = *(p.data as *const *const c_char);
                 Some(PlayerEvent::Transfer(CStr::from_ptr(s).to_string_lossy().into_owned()))
+            }
+            ("video-dec-params/colormatrix", FORMAT_STRING) => {
+                let s = *(p.data as *const *const c_char);
+                Some(PlayerEvent::Matrix(CStr::from_ptr(s).to_string_lossy().into_owned()))
             }
             ("hwdec-current", FORMAT_STRING) => {
                 let s = *(p.data as *const *const c_char);

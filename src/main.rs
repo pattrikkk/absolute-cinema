@@ -111,6 +111,10 @@ struct State {
     /// Dolby Vision profile and transfer curve of the current video.
     dovi_profile: Option<i64>,
     transfer: String,
+    /// Dolby Vision profile from the track list, and the decoded color
+    /// matrix (profile 5 shows as "dolbyvision" even without the former).
+    track_dovi: Option<i64>,
+    matrix: String,
     /// A direct resume from "Continue watching": the title and video to open
     /// instead if the saved stream no longer plays.
     resume_fallback: Option<(addons::Meta, String)>,
@@ -152,6 +156,9 @@ const DOVI_VF: &str = "lavfi=[libplacebo=apply_dolbyvision=1:colorspace=bt709:co
 fn apply_dovi(profile: Option<i64>) {
     // Test aid: ACINEMA_FORCE_DOVI=<profile> treats any video as Dolby Vision.
     let profile = profile.or_else(|| std::env::var("ACINEMA_FORCE_DOVI").ok().and_then(|p| p.parse().ok()));
+    // Some streams carry no Dolby Vision record in the container; the decoder
+    // still reports profile 5's IPT matrix. Without the filter: green tint.
+    let profile = profile.or_else(|| STATE.with(|s| (s.borrow().matrix == "dolbyvision").then_some(5)));
     // With real HDR output, mpv (gpu-next) applies Dolby Vision itself.
     let want = profile.is_some() && std::env::var_os("ACINEMA_NO_DOVI").is_none() && !hdrwin::active();
     let changed = STATE.with(|s| {
@@ -165,6 +172,7 @@ fn apply_dovi(profile: Option<i64>) {
     if !changed {
         return;
     }
+    playlog::note(&format!("Dolby Vision {profile:?}: SDR filter {}", if want { "on" } else { "off" }));
     if let Some(p) = ready_player() {
         p.set_property("vf", if want { DOVI_VF } else { "" });
     }
@@ -1178,6 +1186,7 @@ fn on_player_event(ev: mpv::PlayerEvent) {
         }
         SubId(id) => with_ui(|ui| ui.set_subs_on(id != "no" && id != "false")),
         Tracks(t) => {
+            STATE.with(|s| s.borrow_mut().track_dovi = t.dovi_profile);
             apply_dovi(t.dovi_profile);
             update_hdr_out();
             quality::set_audio_lang(t.audio_lang.as_deref());
@@ -1221,6 +1230,18 @@ fn on_player_event(ev: mpv::PlayerEvent) {
                 return;
             }
             STATE.with(|s| s.borrow_mut().transfer = t);
+            update_hdr_out();
+        }
+        Matrix(m) => {
+            if m.is_empty() && hdrwin::active() {
+                return;
+            }
+            let track = STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                s.matrix = m;
+                s.track_dovi
+            });
+            apply_dovi(track);
             update_hdr_out();
         }
         HwDec(name) => perf::set_hwdec(name),
