@@ -62,13 +62,20 @@ fn refresh() {
     rows.push(row(&t("Bitrate videa"), dash(osd("video-bitrate"))));
 
     // Colors (HDR / Dolby Vision).
-    let colors = [get("video-params/primaries"), get("video-params/gamma"), get("video-params/colormatrix")]
+    // As decoded: video-params already show the SDR output of the HDR filter.
+    let colors = [get("video-dec-params/primaries"), get("video-dec-params/gamma"), get("video-dec-params/colormatrix")]
         .into_iter()
         .filter(|v| !v.is_empty())
         .collect::<Vec<_>>()
         .join(" / ");
-    let peak = num("video-params/sig-peak").filter(|p| *p > 1.0).map(|p| format!(" · {} {:.0} nits", t("špička"), p * 203.0)).unwrap_or_default();
-    let dovi = if get("vf").contains("libplacebo") { " · Dolby Vision → SDR" } else { "" };
+    let peak = num("video-dec-params/sig-peak").filter(|p| *p > 1.0).map(|p| format!(" · {} {:.0} nits", t("špička"), p * 203.0)).unwrap_or_default();
+    let dovi = if !get("vf").contains("libplacebo") {
+        ""
+    } else if get("video-dec-params/colormatrix") == "dolbyvision" {
+        " · Dolby Vision → SDR"
+    } else {
+        " · HDR → SDR (libplacebo)"
+    };
     rows.push(row(&t("Farby"), format!("{}{peak}{dovi}", dash(colors))));
     rows.push(row(
         &t("Výstup"),

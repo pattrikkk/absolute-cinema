@@ -159,8 +159,11 @@ fn apply_dovi(profile: Option<i64>) {
     // Some streams carry no Dolby Vision record in the container; the decoder
     // still reports profile 5's IPT matrix. Without the filter: green tint.
     let profile = profile.or_else(|| STATE.with(|s| (s.borrow().matrix == "dolbyvision").then_some(5)));
-    // With real HDR output, mpv (gpu-next) applies Dolby Vision itself.
-    let want = profile.is_some() && std::env::var_os("ACINEMA_NO_DOVI").is_none() && !hdrwin::active();
+    // HDR10 / HLG too: mpv's OpenGL renderer tone maps them with a green
+    // cast on some content; libplacebo's tone mapping is the reliable one.
+    let hdr = STATE.with(|s| matches!(s.borrow().transfer.as_str(), "pq" | "hlg"));
+    // With real HDR output, mpv (gpu-next) does all of it itself.
+    let want = (profile.is_some() || hdr) && std::env::var_os("ACINEMA_NO_DOVI").is_none() && !hdrwin::active();
     let changed = STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.dovi_profile = profile;
@@ -172,7 +175,7 @@ fn apply_dovi(profile: Option<i64>) {
     if !changed {
         return;
     }
-    playlog::note(&format!("Dolby Vision {profile:?}: SDR filter {}", if want { "on" } else { "off" }));
+    playlog::note(&format!("HDR (Dolby Vision {profile:?}): libplacebo SDR filter {}", if want { "on" } else { "off" }));
     if let Some(p) = ready_player() {
         p.set_property("vf", if want { DOVI_VF } else { "" });
     }
@@ -1231,6 +1234,8 @@ fn on_player_event(ev: mpv::PlayerEvent) {
             }
             STATE.with(|s| s.borrow_mut().transfer = t);
             update_hdr_out();
+            let dovi = STATE.with(|s| s.borrow().dovi_profile);
+            apply_dovi(dovi);
         }
         Matrix(m) => {
             if m.is_empty() && hdrwin::active() {
