@@ -3,8 +3,12 @@
 //! video drawn into it is always tone mapped to SDR. While an HDR video plays
 //! and Windows HDR is on, mpv instead draws into its own native window with
 //! Direct3D 11 and an HDR10 swap chain (vo=gpu-next, target-colorspace-hint).
-//! That window sits right under the app window and follows it; the app window
-//! is transparent where the video is, so the controls still draw on top.
+//! That window is owned by the app window, sits on top of its client area and
+//! follows it. With Windows HDR on, DWM composes neither the per-pixel alpha
+//! nor a color key of the OpenGL app window, so a video window underneath
+//! stays hidden; instead the video window gets holes (a window region) where
+//! the UI shows: controls, menus, panels (`hdr-holes` in the UI). Mouse input
+//! passes through it to the app window (HTTRANSPARENT, mpv's child disabled).
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
@@ -67,13 +71,19 @@ unsafe extern "system" {
     fn ClientToScreen(h: Hwnd, p: *mut Point) -> i32;
     fn ShowWindow(h: Hwnd, cmd: i32) -> i32;
     fn IsIconic(h: Hwnd) -> i32;
-    fn GetWindowLongPtrW(h: Hwnd, i: i32) -> isize;
     fn SetWindowLongPtrW(h: Hwnd, i: i32, v: isize) -> isize;
-    fn SetLayeredWindowAttributes(h: Hwnd, key: u32, alpha: u8, flags: u32) -> i32;
+    fn SetWindowRgn(h: Hwnd, rgn: isize, redraw: i32) -> i32;
+    fn EnumChildWindows(h: Hwnd, f: unsafe extern "system" fn(Hwnd, isize) -> i32, l: isize)
+    -> i32;
+    fn EnableWindow(h: Hwnd, enable: i32) -> i32;
+    fn IsWindowEnabled(h: Hwnd) -> i32;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
     fn GetStockObject(i: i32) -> isize;
+    fn CreateRectRgn(l: i32, t: i32, r: i32, b: i32) -> isize;
+    fn CombineRgn(dst: isize, a: isize, b: isize, mode: i32) -> i32;
+    fn DeleteObject(o: isize) -> i32;
 }
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -87,13 +97,11 @@ unsafe extern "system" {
 }
 
 const WS_POPUP: u32 = 0x8000_0000;
-const WS_DISABLED: u32 = 0x0800_0000;
 const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_SHOWWINDOW: u32 = 0x0040;
-const SWP_NOOWNERZORDER: u32 = 0x0200;
 const SW_HIDE: i32 = 0;
 const WM_MOVE: u32 = 0x0003;
 const WM_SIZE: u32 = 0x0005;
@@ -102,15 +110,14 @@ const WM_NCHITTEST: u32 = 0x0084;
 const HTTRANSPARENT: isize = -1;
 const BLACK_BRUSH: i32 = 4;
 const SUBCLASS_ID: usize = 0xAC1E;
-const GWL_EXSTYLE: i32 = -20;
-const WS_EX_LAYERED: isize = 0x0008_0000;
-const LWA_COLORKEY: u32 = 0x1;
-/// The app window paints exactly this color where the video should show
-/// (`Media.hdr-key` in the UI, rgb(1, 2, 3)); DWM leaves those pixels out.
-/// A color key instead of the alpha channel: per-pixel alpha of an OpenGL
-/// window (DWM blur-behind) is not composed when Windows HDR is on, the
-/// window then covers the video in black.
-const KEY: u32 = 0x0003_0201;
+const GWLP_HWNDPARENT: i32 = -8;
+const SWP_NOZORDER: u32 = 0x0004;
+const RGN_DIFF: i32 = 4;
+
+thread_local! {
+    static HOLES_TIMER: slint::Timer = slint::Timer::default();
+    static LAST_HOLES: std::cell::RefCell<Vec<(i32, i32, i32, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 static VIDEO: AtomicIsize = AtomicIsize::new(0);
 static APP: AtomicIsize = AtomicIsize::new(0);
@@ -133,7 +140,14 @@ unsafe extern "system" fn video_proc(h: Hwnd, msg: u32, w: usize, l: isize) -> i
 }
 
 /// Follows every move, resize, z-order change and minimize of the app window.
-unsafe extern "system" fn app_proc(h: Hwnd, msg: u32, w: usize, l: isize, _: usize, _: usize) -> isize {
+unsafe extern "system" fn app_proc(
+    h: Hwnd,
+    msg: u32,
+    w: usize,
+    l: isize,
+    _: usize,
+    _: usize,
+) -> isize {
     let r = unsafe { DefSubclassProc(h, msg, w, l) };
     if matches!(msg, WM_MOVE | WM_SIZE | WM_WINDOWPOSCHANGED) {
         sync();
@@ -152,13 +166,88 @@ fn sync() {
             ShowWindow(video, SW_HIDE);
             return;
         }
-        let mut r = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut r = Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         let mut p = Point { x: 0, y: 0 };
         GetClientRect(app, &mut r);
         ClientToScreen(app, &mut p);
-        // Inserting "after" the app window places it directly below it.
-        SetWindowPos(video, app, p.x, p.y, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
+        // Owned by the app window, so it always stays right above it.
+        SetWindowPos(
+            video,
+            0,
+            p.x,
+            p.y,
+            r.right - r.left,
+            r.bottom - r.top,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOZORDER,
+        );
     }
+}
+
+unsafe extern "system" fn disable_child(h: Hwnd, _: isize) -> i32 {
+    unsafe {
+        if IsWindowEnabled(h) != 0 {
+            EnableWindow(h, 0);
+        }
+    }
+    1
+}
+
+/// Cuts the UI's holes out of the video window, and keeps mpv's own child
+/// window disabled: clicks on a disabled child go to its parent, whose
+/// HTTRANSPARENT passes them on to the app window.
+fn update_holes() {
+    let video = VIDEO.load(Ordering::Relaxed);
+    if video == 0 || !active() {
+        return;
+    }
+    unsafe { EnumChildWindows(video, disable_child, 0) };
+    let Some((holes, scale)) = crate::with_ui_get(|ui| {
+        use slint::ComponentHandle;
+        use slint::Model;
+        (
+            ui.get_hdr_holes().iter().collect::<Vec<_>>(),
+            ui.window().scale_factor(),
+        )
+    }) else {
+        return;
+    };
+    let px = |v: f32| (v * scale).round() as i32;
+    let mut r = Rect {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    unsafe { GetClientRect(video, &mut r) };
+    // The window size leads the list, so a resize also rebuilds the region.
+    let rects: Vec<(i32, i32, i32, i32)> = std::iter::once((0, 0, r.right.max(1), r.bottom.max(1)))
+        .chain(
+            holes
+                .iter()
+                .filter(|h| h.w > 0.5 && h.h > 0.5)
+                .map(|h| (px(h.x), px(h.y), px(h.x + h.w), px(h.y + h.h))),
+        )
+        .collect();
+    if LAST_HOLES.with(|l| *l.borrow() == rects) {
+        return;
+    }
+    unsafe {
+        let (_, _, w, h) = rects[0];
+        let rgn = CreateRectRgn(0, 0, w, h);
+        for &(l, t, rr, b) in &rects[1..] {
+            let hole = CreateRectRgn(l, t, rr, b);
+            CombineRgn(rgn, rgn, hole, RGN_DIFF);
+            DeleteObject(hole);
+        }
+        // The system owns the region from here on.
+        SetWindowRgn(video, rgn, 1);
+    }
+    LAST_HOLES.with(|l| *l.borrow_mut() = rects);
 }
 
 fn app_hwnd() -> Option<Hwnd> {
@@ -166,10 +255,11 @@ fn app_hwnd() -> Option<Hwnd> {
     use slint::winit_030::WinitWindowAccessor;
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     crate::with_ui_get(|ui| {
-        ui.window().with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-            _ => None,
-        })
+        ui.window()
+            .with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
+                RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+                _ => None,
+            })
     })
     .flatten()
     .flatten()
@@ -202,7 +292,7 @@ fn create_video_window() -> Option<Hwnd> {
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class.as_ptr(),
             title.as_ptr(),
-            WS_POPUP | WS_DISABLED | WS_CLIPCHILDREN,
+            WS_POPUP | WS_CLIPCHILDREN,
             0,
             0,
             16,
@@ -221,7 +311,9 @@ pub fn enter() {
     if active() {
         return;
     }
-    let Some(player) = crate::ready_player() else { return };
+    let Some(player) = crate::ready_player() else {
+        return;
+    };
     let Some(app) = app_hwnd() else { return };
     let video = match VIDEO.load(Ordering::Relaxed) {
         0 => match create_video_window() {
@@ -233,12 +325,19 @@ pub fn enter() {
     VIDEO.store(video, Ordering::Relaxed);
     APP.store(app, Ordering::Relaxed);
     unsafe {
+        SetWindowLongPtrW(video, GWLP_HWNDPARENT, app);
         SetWindowSubclass(app, app_proc, SUBCLASS_ID, 0);
-        let ex = GetWindowLongPtrW(app, GWL_EXSTYLE);
-        SetWindowLongPtrW(app, GWL_EXSTYLE, ex | WS_EX_LAYERED);
-        SetLayeredWindowAttributes(app, KEY, 255, LWA_COLORKEY);
     }
+    LAST_HOLES.with(|l| l.borrow_mut().clear());
+    update_holes();
     sync();
+    HOLES_TIMER.with(|t| {
+        t.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(16),
+            update_holes,
+        )
+    });
     ACTIVE.store(true, Ordering::Relaxed);
     crate::with_ui(|ui| ui.set_hdr_out(true));
     player.set_property("wid", &video.to_string());
@@ -275,6 +374,7 @@ pub fn leave() {
         return;
     }
     ACTIVE.store(false, Ordering::Relaxed);
+    HOLES_TIMER.with(|t| t.stop());
     if let Some(player) = crate::ready_player() {
         player.set_property("vo", "libmpv");
         player.set_property("wid", "-1");
@@ -282,15 +382,18 @@ pub fn leave() {
     }
     crate::hdr::apply();
     crate::with_ui(|ui| ui.set_hdr_out(false));
-    let (video, app) = (VIDEO.swap(0, Ordering::Relaxed), APP.swap(0, Ordering::Relaxed));
+    let (video, app) = (
+        VIDEO.swap(0, Ordering::Relaxed),
+        APP.swap(0, Ordering::Relaxed),
+    );
     unsafe {
         if app != 0 {
             RemoveWindowSubclass(app, app_proc, SUBCLASS_ID);
-            let ex = GetWindowLongPtrW(app, GWL_EXSTYLE);
-            SetWindowLongPtrW(app, GWL_EXSTYLE, ex & !WS_EX_LAYERED);
         }
         if video != 0 {
             ShowWindow(video, SW_HIDE);
+            SetWindowRgn(video, 0, 0);
+            SetWindowLongPtrW(video, GWLP_HWNDPARENT, 0);
         }
     }
     // mpv takes down its own child window on its thread first.
