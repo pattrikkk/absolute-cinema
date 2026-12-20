@@ -157,6 +157,8 @@ pub fn install(ui: &AppWindow, started: Instant) -> Result<(), slint::SetRenderi
     let mut video_failed = false;
     let mut pacing_checked = false;
     let mut dwm_pacing = false;
+    #[cfg(windows)]
+    let mut readback_gl: Option<glow::Context> = None;
 
     ui.window().set_rendering_notifier(move |state, api| match state {
         RenderingState::RenderingSetup => {
@@ -214,7 +216,22 @@ pub fn install(ui: &AppWindow, started: Instant) -> Result<(), slint::SetRenderi
             if let Some(v) = &video {
                 v.report_swap();
             }
-            if STEADY.load(Ordering::Relaxed) {
+            // HDR output: the UI goes to a layered window above mpv's window.
+            #[cfg(windows)]
+            if crate::hdrwin::active() {
+                if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                    let gl = readback_gl.get_or_insert_with(|| unsafe {
+                        glow::Context::from_loader_function_cstr(|s| get_proc_address(s))
+                    });
+                    if let Some(ui) = weak.upgrade() {
+                        let size = ui.window().size();
+                        crate::hdrwin::present_ui(gl, size.width, size.height);
+                    }
+                }
+            }
+            // No video in this window while mpv has its own HDR window: redraw
+            // only when the UI changes (each frame is read back).
+            if STEADY.load(Ordering::Relaxed) && !crate::hdrwin::active() {
                 if let Some(ui) = weak.upgrade() {
                     ui.window().request_redraw();
                 }
@@ -229,6 +246,10 @@ pub fn install(ui: &AppWindow, started: Instant) -> Result<(), slint::SetRenderi
         }
         RenderingState::RenderingTeardown => {
             video = None;
+            #[cfg(windows)]
+            {
+                readback_gl = None;
+            }
             VIDEO_ALIVE.store(false, Ordering::SeqCst);
         }
         _ => {}

@@ -73,7 +73,15 @@ fn refresh() {
     rows.push(row(
         &t("Výstup"),
         if crate::hdrwin::active() {
-            t("HDR (vlastné okno, Direct3D 11)").into()
+            // What mpv actually sends to the display (its output target).
+            let trc = get("video-target-params/gamma");
+            let prim = get("video-target-params/primaries");
+            let luma = num("video-target-params/max-luma").map(|l| format!(" · max {l:.0} nits")).unwrap_or_default();
+            if trc == "pq" || trc == "hlg" {
+                format!("HDR10 · {} · {}{luma} · Direct3D 11", trc.to_uppercase(), dash(prim))
+            } else {
+                format!("{} · {} / {} · Direct3D 11", t("SDR (HDR sa prevádza)"), dash(trc), dash(prim))
+            }
         } else if crate::hdr::is_on() {
             t("Windows HDR zapnuté · SDR obraz kódovaný pre sRGB").into()
         } else {

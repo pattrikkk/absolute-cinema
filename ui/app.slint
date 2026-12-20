@@ -17,14 +17,6 @@ import {
 
 export { Motion, RippleDebug, Theme, Scheme }
 
-// A part of the HDR video window cut out so the UI under it shows (hdrwin.rs).
-export struct Hole {
-    x: length,
-    y: length,
-    w: length,
-    h: length,
-}
-
 export struct Card {
     shelf: int,
     idx: int,
@@ -1569,28 +1561,10 @@ export component AppWindow inherits Window {
     preferred-height: 880px;
     min-width: 900px;
     min-height: 580px;
-    // mpv draws HDR video in a native window above this one (hdrwin.rs);
-    // the UI shows through holes cut where controls, menus and panels are.
+    // mpv draws HDR video in a native window above this one; this window's
+    // pixels (transparent background) go to a layered window on top (hdrwin.rs).
     in-out property <bool> hdr-out;
-    out property <[Hole]> hdr-holes: [
-        // Back button and title.
-        { x: 0, y: 0, w: root.controls-visible ? root.width : 0, h: 88px },
-        // Seek bar (with its hover preview) and the bottom bar.
-        { x: 0, y: root.height - (seek.hovered ? 330px : 140px), w: root.controls-visible ? root.width : 0, h: seek.hovered ? 330px : 140px },
-        // Track / quality menu joined to the right pill.
-        { x: tracks.absolute-position.x - 4px, y: tracks.absolute-position.y - 4px, w: root.track-menu != 0 && root.controls-visible ? tracks.width + 8px : 0, h: tracks.height + 8px },
-        // Volume panel.
-        { x: vol-pop.absolute-position.x - 4px, y: vol-pop.absolute-position.y - 4px, w: vol-pop.opacity > 0.01 ? vol-pop.width + 8px : 0, h: vol-pop.height + 8px },
-        // Skip intro / recap / credits.
-        { x: skip-btn.absolute-position.x - 8px, y: skip-btn.absolute-position.y - 8px, w: skip-btn.visible ? skip-btn.width + 16px : 0, h: skip-btn.height + 16px },
-        // Next episode card.
-        { x: next-card.absolute-position.x - 8px, y: next-card.absolute-position.y - 8px, w: next-card.visible ? next-card.width + 16px : 0, h: next-card.height + 16px },
-        // Stats for nerds (x 24, y 80, up to 460px wide).
-        { x: 16px, y: 72px, w: root.stats-on ? min(476px, root.width - 32px) : 0, h: min(440px, root.height - 72px) },
-        // Loading indicator / error message in the middle.
-        { x: root.width / 2 - 300px, y: root.height / 2 - 130px, w: (root.loading || root.buffering || root.error != "") ? 600px : 0, h: 260px },
-    ];
-    background: root.page == 2 ? (root.hdr-out ? #000 : Media.scrim) : Theme.surface;
+    background: root.page == 2 ? (root.hdr-out ? transparent : Media.scrim) : Theme.surface;
     forward-focus: keys;
 
     // 0 = browse, 1 = details, 2 = player, 3 = settings
@@ -3088,13 +3062,11 @@ export component AppWindow inherits Window {
                 Rectangle {
                     y: 0;
                     height: 112px;
-                    visible: !root.hdr-out;
                     background: @linear-gradient(180deg, Media.scrim.with-alpha(0.7) 0%, Media.scrim.with-alpha(0) 100%);
                 }
                 Rectangle {
                     y: parent.height - 220px;
                     height: 220px;
-                    visible: !root.hdr-out;
                     background: @linear-gradient(0deg, Media.scrim.with-alpha(0.85) 0%, Media.scrim.with-alpha(0) 100%);
                 }
                 b-back := IconButton {

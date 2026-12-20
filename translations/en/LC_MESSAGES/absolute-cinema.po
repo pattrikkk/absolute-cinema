@@ -810,3 +810,6 @@ msgstr "Draws the window continuously at the monitor's refresh rate so VRR (G-Sy
 
 msgid "HDR (vlastné okno, Direct3D 11)"
 msgstr "HDR (own window, Direct3D 11)"
+
+msgid "SDR (HDR sa prevádza)"
+msgstr "SDR (HDR converted)"
