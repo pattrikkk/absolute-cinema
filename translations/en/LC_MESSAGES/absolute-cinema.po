@@ -813,3 +813,15 @@ msgstr "HDR (own window, Direct3D 11)"
 
 msgid "SDR (HDR sa prevádza)"
 msgstr "SDR (HDR converted)"
+
+msgid "Dabing"
+msgstr "Dub"
+
+msgid "Importovať addony a pluginy z Nuvio"
+msgstr "Import addons and plugins from Nuvio"
+
+msgid "Z Nuvio: {} addonov, {} repozitárov pluginov."
+msgstr "From Nuvio: {} addons, {} plugin repositories."
+
+msgid "{} sa nepodarilo načítať."
+msgstr "{} could not be loaded."

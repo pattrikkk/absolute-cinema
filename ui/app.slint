@@ -17,6 +17,13 @@ import {
 
 export { Motion, RippleDebug, Theme, Scheme }
 
+// A dub language in the sources filter ("" = all).
+export struct LangChip {
+    code: string,
+    label: string,
+    count: int,
+}
+
 export struct Card {
     shelf: int,
     idx: int,
@@ -1650,6 +1657,10 @@ export component AppWindow inherits Window {
     in property <[int]> stream-counts: [0, 0, 0, 0, 0];
     in property <int> streams-filter;
     callback filter-streams(int);
+    // Dub language filter: "all" first, then each language with its count.
+    in property <[LangChip]> stream-langs;
+    in property <string> streams-lang;
+    callback filter-lang(string);
     in property <string> streams-status;
     in property <bool> streams-busy;
     // The search finished (or could not run) without a playable stream.
@@ -1672,6 +1683,8 @@ export component AppWindow inherits Window {
     in-out property <string> stremio-email;
     in-out property <string> stremio-password;
     callback import-nuvio();
+    // Addons and plugin repositories from Nuvio's local files.
+    callback import-nuvio-sources();
     callback import-stremio(string, string);
 
     // Snackbar: Rust sets the text and action, then bumps the serial.
@@ -2278,6 +2291,16 @@ export component AppWindow inherits Window {
                                 clicked => { root.filter-streams(i); }
                             }
                         }
+                        // Dub filter: only when the streams name more than one language.
+                        if root.streams.length > 0 && root.stream-langs.length > 2 : ChipRow {
+                            label: @tr("Dabing");
+                            fade: Theme.surface-container-low;
+                            for l in root.stream-langs : FilterChip {
+                                text: l.label + " " + l.count;
+                                selected: root.streams-lang == l.code;
+                                clicked => { root.filter-lang(l.code); }
+                            }
+                        }
                         st-lv := ListView {
                             vertical-stretch: 1;
                             for s[i] in root.streams : StreamRow {
@@ -2504,6 +2527,15 @@ export component AppWindow inherits Window {
                         action-busy: root.addon-busy;
                         accepted(text) => { root.install-addon(text); }
                         action => { root.install-addon(root.addon-input); }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: @tr("Importovať addony a pluginy z Nuvio");
+                            variant: 1;
+                            enabled: !root.addon-busy;
+                            clicked => { root.import-nuvio-sources(); }
+                        }
                     }
                     if root.addons.length == 0 : Text {
                         text: @tr("Nie je nainštalovaný žiadny addon. Bez addonu s katalógom zostane Domov prázdny.");

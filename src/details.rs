@@ -4,7 +4,7 @@
 
 use crate::addons::{self, Detail, Episode, Meta, Stream};
 use crate::sources::{self, Event, Target};
-use crate::{EpisodeItem, SeasonItem, StreamItem, images, loader, store, with_ui};
+use crate::{EpisodeItem, LangChip, SeasonItem, StreamItem, images, loader, store, with_ui};
 use slint::{ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,6 +25,11 @@ struct DetailState {
     buckets: Vec<usize>,
     /// Shown quality filter: 0 = all, else a bucket.
     filter: usize,
+    /// Audio languages of each stream (see stream_info::Info::langs; none
+    /// named counts as English, like the quality menu does).
+    langs: Vec<Vec<&'static str>>,
+    /// Shown dub language ("" = all); remembered in the settings.
+    lang: String,
     streams_model: Rc<VecModel<StreamItem>>,
     episodes_model: Rc<VecModel<EpisodeItem>>,
     cancel: Option<Arc<AtomicBool>>,
@@ -56,14 +61,17 @@ pub fn install(ui: &crate::AppWindow) {
         DETAIL.with(|d| {
             let mut d = d.borrow_mut();
             d.filter = f.clamp(0, 4) as usize;
-            let items: Vec<StreamItem> = d
-                .streams
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| d.filter == 0 || d.buckets[*i] == d.filter)
-                .map(|(i, s)| stream_item(i, s))
-                .collect();
-            d.streams_model.set_vec(items);
+            refilter(&d);
+        });
+        update_counts();
+    });
+    ui.on_filter_lang(|code| {
+        let code = code.to_string();
+        store::update(|s| s.stream_lang = code.clone());
+        DETAIL.with(|d| {
+            let mut d = d.borrow_mut();
+            d.lang = code;
+            refilter(&d);
         });
         update_counts();
     });
@@ -235,6 +243,8 @@ fn open_with(meta: Meta, poster: Option<slint::Image>, video: Option<String>) {
         d.selected = None;
         d.streams.clear();
         d.buckets.clear();
+        d.langs.clear();
+        d.lang = store::get().stream_lang.clone();
         d.filter = 0;
         d.streams_model.set_vec(vec![]);
         d.episodes_model.set_vec(vec![]);
@@ -387,6 +397,8 @@ fn select_season(season: u32) {
         let mut d = d.borrow_mut();
         d.streams.clear();
         d.buckets.clear();
+        d.langs.clear();
+        d.lang = store::get().stream_lang.clone();
         d.filter = 0;
         d.streams_model.set_vec(vec![]);
         d.last_target = None;
@@ -520,6 +532,8 @@ fn start_search(target: Target) {
         d.last_target = Some(target.clone());
         d.streams.clear();
         d.buckets.clear();
+        d.langs.clear();
+        d.lang = store::get().stream_lang.clone();
         d.filter = 0;
         d.streams_model.set_vec(vec![]);
         d.total = 0;
@@ -553,14 +567,23 @@ fn on_source(search_generation: u64, ev: Event) {
                 d.unsupported += unsupported;
                 let start = d.streams.len();
                 let mut items = Vec::new();
-                for (i, s) in streams.iter().enumerate() {
-                    let bucket = crate::stream_info::parse(&s.title, &s.detail).bucket;
-                    d.buckets.push(bucket);
-                    if d.filter == 0 || d.filter == bucket {
-                        items.push(stream_item(start + i, s));
-                    }
+                let lang_before = effective_lang(&d).to_string();
+                for s in streams.iter() {
+                    let info = crate::stream_info::parse(&s.title, &s.detail);
+                    d.buckets.push(info.bucket);
+                    d.langs.push(if info.langs.is_empty() { vec!["en"] } else { info.langs });
                 }
                 d.streams.extend(streams);
+                // The remembered language turned up only now: filter anew.
+                if effective_lang(&d) != lang_before {
+                    refilter(&d);
+                    return Some(vec![]);
+                }
+                for i in start..d.streams.len() {
+                    if shown(&d, i) {
+                        items.push(stream_item(i, &d.streams[i]));
+                    }
+                }
                 Some(items)
             }
             Event::Failed { source, error } => {
@@ -594,19 +617,57 @@ fn stream_item(idx: usize, s: &Stream) -> StreamItem {
     }
 }
 
-/// Filter chip counts: all, then each quality bucket.
+/// The dub language filter in effect: the chosen one, if any stream has it.
+fn effective_lang(d: &DetailState) -> &str {
+    if !d.lang.is_empty() && d.langs.iter().any(|l| l.contains(&d.lang.as_str())) {
+        &d.lang
+    } else {
+        ""
+    }
+}
+
+fn shown(d: &DetailState, i: usize) -> bool {
+    let lang = effective_lang(d);
+    (d.filter == 0 || d.buckets[i] == d.filter) && (lang.is_empty() || d.langs[i].contains(&lang))
+}
+
+fn refilter(d: &DetailState) {
+    let items: Vec<StreamItem> =
+        (0..d.streams.len()).filter(|&i| shown(d, i)).map(|i| stream_item(i, &d.streams[i])).collect();
+    d.streams_model.set_vec(items);
+}
+
+/// Display name of a language code in the dub filter.
+fn lang_label(code: &str) -> String {
+    if code == "multi" { "Multi".into() } else { crate::tracks::language(code) }
+}
+
+/// Filter chip counts: all, then each quality bucket; and the dub languages,
+/// most streams first.
 fn update_counts() {
-    let (counts, filter) = DETAIL.with(|d| {
+    let (counts, filter, langs, lang) = DETAIL.with(|d| {
         let d = d.borrow();
         let mut c = vec![d.streams.len() as i32, 0, 0, 0, 0];
         for b in &d.buckets {
             c[*b] += 1;
         }
-        (c, d.filter as i32)
+        let mut per: Vec<(&'static str, i32)> = Vec::new();
+        for l in d.langs.iter().flatten() {
+            match per.iter_mut().find(|(c, _)| c == l) {
+                Some((_, n)) => *n += 1,
+                None => per.push((l, 1)),
+            }
+        }
+        per.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        let mut langs = vec![LangChip { code: "".into(), label: crate::i18n::t("Všetky").into(), count: d.streams.len() as i32 }];
+        langs.extend(per.into_iter().map(|(c, n)| LangChip { code: c.into(), label: lang_label(c).into(), count: n }));
+        (c, d.filter as i32, langs, effective_lang(&d).to_string())
     });
     with_ui(|ui| {
         ui.set_stream_counts(ModelRc::new(VecModel::from(counts)));
         ui.set_streams_filter(filter);
+        ui.set_stream_langs(ModelRc::new(VecModel::from(langs)));
+        ui.set_streams_lang(lang.into());
     });
 }
 

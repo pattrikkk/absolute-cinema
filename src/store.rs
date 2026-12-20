@@ -40,6 +40,9 @@ pub struct Settings {
     /// Variable frame rate: the window is redrawn only when something
     /// changes. Off (the default) keeps a steady frame rate for VRR displays.
     pub variable_fps: bool,
+    /// Dub language filter of the sources list ("" = all), kept for the
+    /// next title.
+    pub stream_lang: String,
 }
 
 impl Settings {

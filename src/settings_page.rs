@@ -155,6 +155,7 @@ pub fn install(ui: &crate::AppWindow) {
         changed();
     });
     ui.on_snack_action_clicked(undo);
+    ui.on_import_nuvio_sources(import_nuvio_sources);
     ui.on_import_nuvio(|| {
         with_ui(|ui| {
             ui.set_import_busy(true);
@@ -375,6 +376,53 @@ fn install_addon(input: String) {
                 Err(e) => with_ui(|ui| {
                     ui.set_addon_error(crate::i18n::tf("Addon sa nepodarilo nainštalovať: {}. Skontroluj URL a pripojenie.", &[&e]).into())
                 }),
+            }
+        });
+    });
+}
+
+/// Installs Nuvio's addons and plugin repositories (already installed ones
+/// are refreshed, nothing is removed).
+fn import_nuvio_sources() {
+    with_ui(|ui| {
+        ui.set_addon_busy(true);
+        ui.set_addon_error("".into());
+    });
+    std::thread::spawn(|| {
+        let result = crate::history::nuvio_sources().map(|(addon_urls, repo_urls)| {
+            let mut failed = 0;
+            let addons: Vec<_> = addon_urls.iter().filter_map(|u| addons::install(u).map_err(|_| failed += 1).ok()).collect();
+            let repos: Vec<_> = repo_urls.iter().filter_map(|u| plugins::fetch_repo(u, None).map_err(|_| failed += 1).ok()).collect();
+            (addons, repos, failed)
+        });
+        let _ = slint::invoke_from_event_loop(move || {
+            with_ui(|ui| ui.set_addon_busy(false));
+            match result {
+                Ok((addons, repos, failed)) => {
+                    let (na, nr) = (addons.len(), repos.len());
+                    store::update(|s| {
+                        for addon in addons {
+                            match s.addons.iter().position(|a| a.url == addon.url || a.id() == addon.id()) {
+                                Some(i) => s.addons[i] = addon,
+                                None => s.addons.push(addon),
+                            }
+                        }
+                        for repo in repos {
+                            match s.plugin_repos.iter().position(|r| r.url == repo.url) {
+                                Some(i) => s.plugin_repos[i] = repo,
+                                None => s.plugin_repos.push(repo),
+                            }
+                        }
+                    });
+                    let mut msg = crate::i18n::tf("Z Nuvio: {} addonov, {} repozitárov pluginov.", &[&na, &nr]);
+                    if failed > 0 {
+                        msg = format!("{msg} {}", crate::i18n::tf("{} sa nepodarilo načítať.", &[&failed]));
+                    }
+                    snack(msg, "");
+                    changed();
+                    refresh();
+                }
+                Err(e) => with_ui(|ui| ui.set_addon_error(e.into())),
             }
         });
     });

@@ -394,6 +394,49 @@ pub fn from_nuvio(progress: &BTreeMap<String, String>, watched: &BTreeMap<String
     (entries, seen)
 }
 
+/// Addon manifest URLs (only the enabled ones) and plugin repository URLs
+/// from Nuvio's local files, every profile, without duplicates.
+pub fn nuvio_sources() -> Result<(Vec<String>, Vec<String>), String> {
+    let dir = nuvio_dir();
+    let addons_file = std::fs::read_to_string(dir.join("nuvio_addons.properties"))
+        .map_err(|_| crate::i18n::tf("Nuvio sa nenašlo v {}.", &[&dir.display()]))?;
+    let plugins_file = std::fs::read_to_string(dir.join("nuvio_plugins.properties")).unwrap_or_default();
+    Ok(sources_from_nuvio(&parse_properties(&addons_file), &parse_properties(&plugins_file)))
+}
+
+pub fn sources_from_nuvio(addons: &BTreeMap<String, String>, plugins: &BTreeMap<String, String>) -> (Vec<String>, Vec<String>) {
+    let mut urls: Vec<String> = Vec::new();
+    for (key, value) in addons {
+        let Some(profile) = key.strip_prefix("installed_addon_urls_") else { continue };
+        let states: BTreeMap<String, bool> = addons
+            .get(&format!("addon_enabled_states_{profile}"))
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default();
+        let list: Vec<String> = serde_json::from_str(value).unwrap_or_default();
+        for url in list {
+            if states.get(&url) == Some(&false) || url.trim().is_empty() || urls.contains(&url) {
+                continue;
+            }
+            urls.push(url);
+        }
+    }
+    let mut repos: Vec<String> = Vec::new();
+    for (key, value) in plugins {
+        if !key.starts_with("plugins_state_") {
+            continue;
+        }
+        let Ok(state) = serde_json::from_str::<Value>(value) else { continue };
+        for r in state["repositories"].as_array().into_iter().flatten() {
+            if let Some(url) = r["manifestUrl"].as_str().filter(|u| !u.trim().is_empty()) {
+                if !repos.iter().any(|x| x == url) {
+                    repos.push(url.to_string());
+                }
+            }
+        }
+    }
+    (urls, repos)
+}
+
 pub fn import_nuvio() -> Result<(usize, usize), String> {
     let dir = nuvio_dir();
     let progress = std::fs::read_to_string(dir.join("nuvio_watch_progress.properties"))
@@ -514,6 +557,19 @@ mod tests {
         let p = parse_properties("# c\nwatch_progress_1={\"a\"\\:\"x\\u00e9\"}\nk2 = one \\\n  two\n");
         assert_eq!(p["watch_progress_1"], "{\"a\":\"xé\"}");
         assert_eq!(p["k2"], "one two");
+    }
+
+    #[test]
+    fn nuvio_addons_and_repos() {
+        let mut addons = BTreeMap::new();
+        addons.insert("installed_addon_urls_1".into(), r#"["https://a.example/manifest.json","https://b.example/manifest.json"]"#.into());
+        addons.insert("addon_enabled_states_1".into(), r#"{"https://b.example/manifest.json":false}"#.into());
+        addons.insert("installed_addon_urls_2".into(), r#"["https://a.example/manifest.json","https://c.example/manifest.json"]"#.into());
+        let mut plugins = BTreeMap::new();
+        plugins.insert("plugins_state_1".into(), r#"{"repositories":[{"manifestUrl":"https://r.example/manifest.json","name":"R"}],"scrapers":[]}"#.into());
+        let (a, r) = sources_from_nuvio(&addons, &plugins);
+        assert_eq!(a, vec!["https://a.example/manifest.json", "https://c.example/manifest.json"]);
+        assert_eq!(r, vec!["https://r.example/manifest.json"]);
     }
 
     #[test]
