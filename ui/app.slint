@@ -1594,7 +1594,7 @@ export component AppWindow inherits Window {
     in-out property <bool> lang-menu-open;
     in-out property <length> lang-menu-x;
     in-out property <length> lang-menu-y;
-    property <length> lang-menu-w;
+    in-out property <length> lang-menu-w;
     callback set-seed(color);
     callback set-seed-windows();
     callback set-seed-hex(string);
@@ -1657,10 +1657,12 @@ export component AppWindow inherits Window {
     in property <[int]> stream-counts: [0, 0, 0, 0, 0];
     in property <int> streams-filter;
     callback filter-streams(int);
-    // Dub language filter: "all" first, then each language with its count.
-    in property <[LangChip]> stream-langs;
-    in property <string> streams-lang;
-    callback filter-lang(string);
+    // Preferred audio languages (Settings): no stream in them, or how many
+    // in other languages are hidden, and whether they are shown anyway.
+    in property <string> streams-lang-note;
+    in property <int> streams-other-count;
+    in property <bool> streams-others;
+    callback streams-toggle-others();
     // Subtitle language filter, same shape.
     in property <[LangChip]> stream-subs;
     in property <string> streams-sub;
@@ -1668,8 +1670,16 @@ export component AppWindow inherits Window {
     // Set when the remembered dub/subtitle filters leave no stream: why, and
     // what there is instead.
     in property <string> streams-filter-note;
-    callback streams-show-all();
     callback streams-clear-filters();
+    // Preferred audio languages in Settings: the choices, the two picked,
+    // and which picker's menu is open (0 none, 1 primary, 2 secondary).
+    in property <[LangChip]> audio-lang-options;
+    in property <string> audio-primary;
+    in property <string> audio-secondary;
+    in property <string> audio-primary-label;
+    in property <string> audio-secondary-label;
+    callback pick-audio-lang(int, string);
+    in-out property <int> audio-menu;
     in property <string> streams-status;
     in property <bool> streams-busy;
     // The search finished (or could not run) without a playable stream.
@@ -2300,15 +2310,26 @@ export component AppWindow inherits Window {
                                 clicked => { root.filter-streams(i); }
                             }
                         }
-                        // Dub filter: when the streams name more than one language,
-                        // or a remembered choice is on.
-                        if root.stream-counts[0] > 0 && (root.stream-langs.length > 2 || root.streams-lang != "") : ChipRow {
-                            label: @tr("Dabing");
-                            fade: Theme.surface-container-low;
-                            for l in root.stream-langs : FilterChip {
-                                text: l.label + " " + l.count;
-                                selected: root.streams-lang == l.code;
-                                clicked => { root.filter-lang(l.code); }
+                        // Preferred audio languages: none found, so all are shown.
+                        if root.streams-lang-note != "" : Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            text: root.streams-lang-note;
+                            color: Theme.on-surface-variant;
+                            font-size: Type.body-medium;
+                            wrap: word-wrap;
+                            accessible-live-region: polite;
+                        }
+                        // Some are in them: the rest on request.
+                        if root.streams-other-count > 0 : HorizontalLayout {
+                            alignment: start;
+                            padding-left: 8px;
+                            Button {
+                                variant: 3;
+                                icon: root.streams-others ? Icons.arrow-up : Icons.arrow-down;
+                                text: root.streams-others ? @tr("Len preferované jazyky")
+                                    : @tr("Zobraziť aj iné jazyky") + " (" + root.streams-other-count + ")";
+                                clicked => { root.streams-toggle-others(); }
                             }
                         }
                         // Subtitle filter: when any stream names subtitles.
@@ -2339,13 +2360,8 @@ export component AppWindow inherits Window {
                                 alignment: start;
                                 spacing: 8px;
                                 Button {
-                                    text: @tr("Zobraziť všetky");
+                                    text: @tr("Zrušiť filter titulkov");
                                     variant: 1;
-                                    clicked => { root.streams-show-all(); }
-                                }
-                                Button {
-                                    text: @tr("Zrušiť filter");
-                                    variant: 2;
                                     clicked => { root.streams-clear-filters(); }
                                 }
                             }
@@ -2496,6 +2512,28 @@ export component AppWindow inherits Window {
                                 label: @tr("Stabilná snímková frekvencia");
                                 checked: root.steady-fps;
                                 toggled(on) => { root.set-steady-fps(on); }
+                            }
+                        }
+                    }
+
+                    SectionHeader {
+                        title: @tr("Jazyk zvuku");
+                        hint: @tr("Zdroje v týchto jazykoch sa ukážu prvé a prehrávač vyberie ich zvukovú stopu. Jeden stream môže mať viac stôp, preto sa jazyk berie z popisu streamu aj zo súboru.");
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 12px;
+                        for slot in [1, 2] : MenuButton {
+                            width: 240px;
+                            label: slot == 1 ? @tr("Primárny jazyk") : @tr("Sekundárny jazyk");
+                            icon: Icons.language;
+                            text: (slot == 1 ? @tr("Primárny") : @tr("Sekundárny")) + ": " + (slot == 1 ? root.audio-primary-label : root.audio-secondary-label);
+                            open: root.audio-menu == slot;
+                            clicked => {
+                                root.lang-menu-x = self.absolute-position.x;
+                                root.lang-menu-y = self.absolute-position.y + self.height + 4px;
+                                root.lang-menu-w = self.width;
+                                root.audio-menu = root.audio-menu == slot ? 0 : slot;
                             }
                         }
                     }
@@ -3632,6 +3670,46 @@ export component AppWindow inherits Window {
                     text: "Slovenčina";
                     selected: root.language-setting == "sk";
                     clicked => { root.pick-language("sk"); }
+                }
+            }
+        }
+
+        // ---------------------------------- Audio language menu (settings)
+        if root.audio-menu != 0 : TouchArea {
+            clicked => { root.audio-menu = 0; }
+            scroll-event(e) => {
+                root.audio-menu = 0;
+                reject
+            }
+        }
+        audio-menu := Rectangle {
+            property <float> k: root.audio-menu != 0 ? 1 : 0;
+            animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+            property <string> chosen: root.audio-menu == 2 ? root.audio-secondary : root.audio-primary;
+            x: root.lang-menu-x;
+            // Below the button, or moved up so the whole list fits.
+            y: min(root.lang-menu-y, root.height - self.height - 8px) - 12px * (1 - self.k);
+            width: root.lang-menu-w;
+            height: audio-col.preferred-height;
+            opacity: min(1, self.k * 1.5);
+            visible: self.k > 0.01;
+            border-radius: Shape.large;
+            background: Theme.surface-container-high;
+            drop-shadow-blur: 10px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: #00000050;
+            accessible-role: AccessibleRole.list;
+            accessible-label: @tr("Jazyk zvuku");
+            audio-col := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                for o in root.audio-lang-options : MenuItem {
+                    text: o.label;
+                    selected: audio-menu.chosen == o.code;
+                    clicked => {
+                        root.pick-audio-lang(root.audio-menu, o.code);
+                        root.audio-menu = 0;
+                    }
                 }
             }
         }

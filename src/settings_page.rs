@@ -33,7 +33,44 @@ thread_local! {
     static CHANGED: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Languages offered for the preferred audio ("" = none).
+const AUDIO_LANGS: [&str; 13] = ["", "sk", "cs", "en", "de", "hu", "pl", "fr", "es", "it", "ru", "uk", "pt"];
+
+fn show_audio_langs(ui: &crate::AppWindow) {
+    let s = crate::store::get();
+    let options: Vec<crate::LangChip> = AUDIO_LANGS
+        .iter()
+        .map(|c| crate::LangChip {
+            code: (*c).into(),
+            label: if c.is_empty() { crate::i18n::t("Žiadny").into() } else { crate::tracks::language(c).into() },
+            count: 0,
+        })
+        .collect();
+    ui.set_audio_lang_options(ModelRc::new(VecModel::from(options)));
+    ui.set_audio_primary(s.audio_primary.as_str().into());
+    ui.set_audio_secondary(s.audio_secondary.as_str().into());
+    let label = |c: &str| if c.is_empty() { crate::i18n::t("Žiadny").to_string() } else { crate::tracks::language(c) };
+    ui.set_audio_primary_label(label(&s.audio_primary).into());
+    ui.set_audio_secondary_label(label(&s.audio_secondary).into());
+}
+
 pub fn install(ui: &crate::AppWindow) {
+    show_audio_langs(ui);
+    ui.on_pick_audio_lang(|slot, code| {
+        let code = code.to_string();
+        crate::store::update(|s| {
+            if slot == 1 {
+                s.audio_primary = code.clone();
+                if s.audio_secondary == code {
+                    s.audio_secondary.clear();
+                }
+            } else {
+                s.audio_secondary = if s.audio_primary == code { String::new() } else { code.clone() };
+            }
+        });
+        crate::with_ui(show_audio_langs);
+        crate::details::refilter_now();
+    });
     ui.set_steady_fps(!crate::store::get().variable_fps);
     crate::perf::set_steady(!crate::store::get().variable_fps);
     ui.on_set_steady_fps(|on| {

@@ -551,6 +551,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.invoke_scroll_settings_to_end();
             }),
             "settings" => with_ui(|ui| ui.invoke_open_settings()),
+            // Settings with the primary audio language menu open.
+            "audio-menu" => with_ui(|ui| {
+                ui.invoke_open_settings();
+                ui.set_lang_menu_x(700.0);
+                ui.set_lang_menu_y(180.0);
+                ui.set_lang_menu_w(240.0);
+                ui.set_audio_menu(1);
+            }),
             "unit-menu" => with_ui(|ui| {
                 ui.invoke_open_settings();
                 ui.set_lang_menu_x(560.0);
@@ -939,9 +947,16 @@ pub fn play(stream: addons::Stream, title: String) {
         });
     }
     // The dub that played before a quality switch comes first.
-    let alang = match switch_alang {
-        Some(l) => format!("{},{}", lang_track_codes(l), mpv::DEFAULT_ALANG),
-        None => mpv::DEFAULT_ALANG.to_string(),
+    let alang = {
+        let s = store::get();
+        let mut parts: Vec<String> = Vec::new();
+        for l in [switch_alang.unwrap_or(""), s.audio_primary.as_str(), s.audio_secondary.as_str()] {
+            if !l.is_empty() {
+                parts.push(lang_track_codes(l));
+            }
+        }
+        parts.push(mpv::DEFAULT_ALANG.to_string());
+        parts.join(",")
     };
     // The thumbnail strip on disk belongs to the video, not to one stream URL.
     let key = STATE.with(|s| s.borrow().playing.as_ref().map(|e| e.video_id.clone())).unwrap_or_else(|| stream.url.clone());

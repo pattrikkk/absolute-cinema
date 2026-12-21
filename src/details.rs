@@ -28,15 +28,15 @@ struct DetailState {
     /// Audio languages of each stream (see stream_info::Info::langs; none
     /// named counts as English, like the quality menu does).
     langs: Vec<Vec<&'static str>>,
-    /// Shown dub language ("" = all); remembered in the settings.
-    lang: String,
+
     /// Subtitle languages each stream names (often none: most descriptions
     /// leave subtitles out).
     subs: Vec<Vec<&'static str>>,
     /// Shown subtitle language ("" = all); remembered in the settings.
     sub: String,
-    /// "Show all" for this title only; the remembered filters stay.
-    show_all: bool,
+    /// Show streams in other languages too, although some are in the
+    /// preferred ones (this title only).
+    others: bool,
     streams_model: Rc<VecModel<StreamItem>>,
     episodes_model: Rc<VecModel<EpisodeItem>>,
     cancel: Option<Arc<AtomicBool>>,
@@ -72,46 +72,29 @@ pub fn install(ui: &crate::AppWindow) {
         });
         update_counts();
     });
-    ui.on_filter_lang(|code| {
-        let code = code.to_string();
-        store::update(|s| s.stream_lang = code.clone());
-        DETAIL.with(|d| {
-            let mut d = d.borrow_mut();
-            d.lang = code;
-            d.show_all = false;
-            refilter(&d);
-        });
-        update_status();
-    });
     ui.on_filter_sub(|code| {
         let code = code.to_string();
         store::update(|s| s.stream_sub = code.clone());
         DETAIL.with(|d| {
             let mut d = d.borrow_mut();
             d.sub = code;
-            d.show_all = false;
             refilter(&d);
         });
         update_status();
     });
-    ui.on_streams_show_all(|| {
+    ui.on_streams_toggle_others(|| {
         DETAIL.with(|d| {
             let mut d = d.borrow_mut();
-            d.show_all = true;
+            d.others = !d.others;
             refilter(&d);
         });
         update_status();
     });
     ui.on_streams_clear_filters(|| {
-        store::update(|s| {
-            s.stream_lang.clear();
-            s.stream_sub.clear();
-        });
+        store::update(|s| s.stream_sub.clear());
         DETAIL.with(|d| {
             let mut d = d.borrow_mut();
-            d.lang.clear();
             d.sub.clear();
-            d.show_all = false;
             refilter(&d);
         });
         update_status();
@@ -286,10 +269,8 @@ fn open_with(meta: Meta, poster: Option<slint::Image>, video: Option<String>) {
         d.buckets.clear();
         d.langs.clear();
         d.subs.clear();
-        let remembered = store::get();
-        d.lang = remembered.stream_lang.clone();
-        d.sub = remembered.stream_sub.clone();
-        d.show_all = false;
+        d.sub = store::get().stream_sub.clone();
+        d.others = false;
         d.filter = 0;
         d.streams_model.set_vec(vec![]);
         d.episodes_model.set_vec(vec![]);
@@ -444,10 +425,8 @@ fn select_season(season: u32) {
         d.buckets.clear();
         d.langs.clear();
         d.subs.clear();
-        let remembered = store::get();
-        d.lang = remembered.stream_lang.clone();
-        d.sub = remembered.stream_sub.clone();
-        d.show_all = false;
+        d.sub = store::get().stream_sub.clone();
+        d.others = false;
         d.filter = 0;
         d.streams_model.set_vec(vec![]);
         d.last_target = None;
@@ -583,10 +562,8 @@ fn start_search(target: Target) {
         d.buckets.clear();
         d.langs.clear();
         d.subs.clear();
-        let remembered = store::get();
-        d.lang = remembered.stream_lang.clone();
-        d.sub = remembered.stream_sub.clone();
-        d.show_all = false;
+        d.sub = store::get().stream_sub.clone();
+        d.others = false;
         d.filter = 0;
         d.streams_model.set_vec(vec![]);
         d.total = 0;
@@ -618,8 +595,6 @@ fn on_source(search_generation: u64, ev: Event) {
         match ev {
             Event::Found { streams, unsupported, .. } => {
                 d.unsupported += unsupported;
-                let start = d.streams.len();
-                let mut items = Vec::new();
                 for s in streams.iter() {
                     let info = crate::stream_info::parse(&s.title, &s.detail);
                     d.buckets.push(info.bucket);
@@ -627,12 +602,9 @@ fn on_source(search_generation: u64, ev: Event) {
                     d.subs.push(info.subs);
                 }
                 d.streams.extend(streams);
-                for i in start..d.streams.len() {
-                    if shown(&d, i) {
-                        items.push(stream_item(i, &d.streams[i]));
-                    }
-                }
-                Some(items)
+                // Preferred languages go first: place the new ones in order.
+                refilter(&d);
+                Some(vec![])
             }
             Event::Failed { source, error } => {
                 eprintln!("[sources] {source}: {error}");
@@ -665,27 +637,54 @@ fn stream_item(idx: usize, s: &Stream) -> StreamItem {
     }
 }
 
-/// The dub and subtitle filters in effect ("" = any).
-fn active(d: &DetailState) -> (&str, &str) {
-    if d.show_all { ("", "") } else { (&d.lang, &d.sub) }
+/// Preferred audio languages from the settings, primary first.
+fn preferred() -> Vec<String> {
+    let s = store::get();
+    [s.audio_primary.clone(), s.audio_secondary.clone()].into_iter().filter(|l| !l.is_empty()).collect()
 }
 
-fn lang_ok(d: &DetailState, i: usize, lang: &str, sub: &str) -> bool {
-    (lang.is_empty() || d.langs[i].contains(&lang)) && (sub.is_empty() || d.subs[i].contains(&sub))
+/// 0 = primary language, 1 = secondary, 2 = Multi (may have them), 3 = other.
+fn rank(d: &DetailState, i: usize, prefs: &[String]) -> usize {
+    if let Some(p) = prefs.iter().position(|p| d.langs[i].contains(&p.as_str())) {
+        return p;
+    }
+    if d.langs[i].contains(&"multi") { 2 } else { 3 }
 }
 
-fn shown(d: &DetailState, i: usize) -> bool {
-    let (lang, sub) = active(d);
-    (d.filter == 0 || d.buckets[i] == d.filter) && lang_ok(d, i, lang, sub)
+fn base_ok(d: &DetailState, i: usize) -> bool {
+    (d.filter == 0 || d.buckets[i] == d.filter) && (d.sub.is_empty() || d.subs[i].contains(&d.sub.as_str()))
+}
+
+/// Whether any stream names one of the preferred languages.
+fn has_preferred(d: &DetailState, prefs: &[String]) -> bool {
+    !prefs.is_empty() && (0..d.streams.len()).any(|i| rank(d, i, prefs) < 2)
+}
+
+/// Streams on screen, in order: with preferred languages set, those in them
+/// first (primary, secondary); the others only when none is in them, or on
+/// request.
+fn visible(d: &DetailState, prefs: &[String]) -> Vec<usize> {
+    let only_preferred = has_preferred(d, prefs) && !d.others;
+    let mut out: Vec<usize> =
+        (0..d.streams.len()).filter(|&i| base_ok(d, i) && (!only_preferred || rank(d, i, prefs) < 2)).collect();
+    if !prefs.is_empty() {
+        out.sort_by_key(|&i| rank(d, i, prefs));
+    }
+    out
 }
 
 fn refilter(d: &DetailState) {
-    let items: Vec<StreamItem> =
-        (0..d.streams.len()).filter(|&i| shown(d, i)).map(|i| stream_item(i, &d.streams[i])).collect();
+    let items: Vec<StreamItem> = visible(d, &preferred()).into_iter().map(|i| stream_item(i, &d.streams[i])).collect();
     d.streams_model.set_vec(items);
 }
 
-/// Display name of a language code in the filters.
+/// After the preferred languages changed in Settings.
+pub fn refilter_now() {
+    DETAIL.with(|d| refilter(&d.borrow()));
+    update_status();
+}
+
+/// Display name of a language code.
 fn lang_label(code: &str) -> String {
     if code == "multi" { "Multi".into() } else { crate::tracks::language(code) }
 }
@@ -715,75 +714,75 @@ fn chips(lists: &[Vec<&'static str>], total: usize, chosen: &str) -> Vec<LangChi
     out
 }
 
-/// Why the remembered filters left nothing, and what there is instead.
-fn filter_note(d: &DetailState) -> String {
-    let (lang, sub) = active(d);
-    if d.streams.is_empty() || (lang.is_empty() && sub.is_empty()) || (0..d.streams.len()).any(|i| shown(d, i)) {
+/// No stream in the preferred languages: say so and what the others are.
+fn lang_note(d: &DetailState, prefs: &[String]) -> String {
+    if prefs.is_empty() || d.streams.is_empty() || has_preferred(d, prefs) {
         return String::new();
     }
-    let t = crate::i18n::t;
     let tf = crate::i18n::tf;
-    let mut want = Vec::new();
-    if !lang.is_empty() {
-        want.push(tf("dabing {}", &[&lang_label(lang)]));
+    let names: Vec<String> = prefs.iter().map(|p| lang_label(p)).collect();
+    let mut lines = vec![tf("V jazyku {} sme nenašli žiadny stream, ale našli sme ich v iných jazykoch.", &[&names.join(" / ")])];
+    let dubs: Vec<String> = tally(&d.langs).into_iter().take(5).map(|(c, k)| format!("{} ({k})", lang_label(c))).collect();
+    lines.push(tf("Dostupné: {}.", &[&dubs.join(", ")]));
+    let in_subs = (0..d.streams.len()).filter(|&i| prefs.iter().any(|p| d.subs[i].contains(&p.as_str()))).count();
+    if in_subs > 0 {
+        lines.push(tf("V titulkoch je {} streamov.", &[&in_subs]));
     }
-    if !sub.is_empty() {
-        want.push(tf("titulky {}", &[&lang_label(sub)]));
-    }
-    let mut lines = vec![tf("Pre tvoj filter ({}) sa nenašiel žiadny stream.", &[&want.join(", ")])];
-    let n = d.streams.len();
-    // Only the quality filter is in the way.
-    let other_quality = (0..n).filter(|&i| lang_ok(d, i, lang, sub)).count();
-    if d.filter != 0 && other_quality > 0 {
-        lines.push(tf("V inej kvalite je {} takých streamov.", &[&other_quality]));
-    }
-    if !lang.is_empty() {
-        let in_subs = (0..n).filter(|&i| d.subs[i].contains(&lang)).count();
-        if in_subs > 0 {
-            lines.push(tf("{} je len v titulkoch ({} streamov).", &[&lang_label(lang), &in_subs]));
-        }
-        let dubs: Vec<String> =
-            tally(&d.langs).into_iter().take(4).map(|(c, k)| format!("{} ({k})", lang_label(c))).collect();
-        lines.push(tf("Dabing je dostupný: {}.", &[&dubs.join(", ")]));
-        let multi = d.langs.iter().filter(|l| l.contains(&"multi")).count();
-        if multi > 0 && lang != "multi" {
-            lines.push(tf("{} streamov je Multi a môže obsahovať aj tento jazyk.", &[&multi]));
-        }
-    }
-    if !sub.is_empty() && !d.subs.iter().any(|s| s.contains(&sub)) {
-        lines.push(t("Väčšina streamov titulky v popise neuvádza, aj keď ich súbor má. Titulky sa dajú zapnúť aj v prehrávači.").into());
+    if d.langs.iter().any(|l| l.contains(&"multi")) {
+        lines.push(crate::i18n::t("Multi streamy majú viac zvukových stôp a tvoj jazyk môžu obsahovať; prehrávač ho vyberie sám.").into());
     }
     lines.join("\n")
 }
 
-/// Filter chip counts: all, then each quality bucket; and the dub and
-/// subtitle languages.
+/// The subtitle filter left nothing: say why and offer to clear it.
+fn filter_note(d: &DetailState) -> String {
+    if d.streams.is_empty() || d.sub.is_empty() || (0..d.streams.len()).any(|i| base_ok(d, i)) {
+        return String::new();
+    }
+    let tf = crate::i18n::tf;
+    let mut lines = vec![tf("Pre tvoj filter (titulky {}) sa nenašiel žiadny stream.", &[&lang_label(&d.sub)])];
+    if d.filter != 0 && d.subs.iter().any(|s| s.contains(&d.sub.as_str())) {
+        lines.push(crate::i18n::t("V inej kvalite také streamy sú.").into());
+    } else {
+        lines.push(crate::i18n::t("Väčšina streamov titulky v popise neuvádza, aj keď ich súbor má. Titulky sa dajú zapnúť aj v prehrávači.").into());
+    }
+    lines.join("\n")
+}
+
+/// Filter chip counts and the language notes.
 fn update_counts() {
-    let (counts, filter, langs, subs, lang, sub, note) = DETAIL.with(|d| {
+    let prefs = preferred();
+    let (counts, filter, subs, sub, note, lang_note, hidden, others) = DETAIL.with(|d| {
         let d = d.borrow();
         let mut c = vec![d.streams.len() as i32, 0, 0, 0, 0];
         for b in &d.buckets {
             c[*b] += 1;
         }
-        let (lang, sub) = active(&d);
+        let hidden = if has_preferred(&d, &prefs) {
+            (0..d.streams.len()).filter(|&i| base_ok(&d, i) && rank(&d, i, &prefs) >= 2).count()
+        } else {
+            0
+        };
         (
             c,
             d.filter as i32,
-            chips(&d.langs, d.streams.len(), lang),
-            chips(&d.subs, d.streams.len(), sub),
-            lang.to_string(),
-            sub.to_string(),
+            chips(&d.subs, d.streams.len(), &d.sub),
+            d.sub.clone(),
             filter_note(&d),
+            lang_note(&d, &prefs),
+            hidden as i32,
+            d.others,
         )
     });
     with_ui(|ui| {
         ui.set_stream_counts(ModelRc::new(VecModel::from(counts)));
         ui.set_streams_filter(filter);
-        ui.set_stream_langs(ModelRc::new(VecModel::from(langs)));
         ui.set_stream_subs(ModelRc::new(VecModel::from(subs)));
-        ui.set_streams_lang(lang.into());
         ui.set_streams_sub(sub.into());
         ui.set_streams_filter_note(note.into());
+        ui.set_streams_lang_note(lang_note.into());
+        ui.set_streams_other_count(hidden);
+        ui.set_streams_others(others);
     });
 }
 
@@ -844,7 +843,7 @@ mod filter_tests {
 
     fn state() -> DetailState {
         let mut d = DetailState::default();
-        for (langs, subs) in [(vec!["en"], vec!["sk"]), (vec!["cs"], vec![]), (vec!["en"], vec![])] {
+        for (langs, subs) in [(vec!["en"], vec!["sk"]), (vec!["cs"], vec![]), (vec!["multi"], vec![]), (vec!["sk"], vec![])] {
             d.streams.push(Stream::default());
             d.buckets.push(2);
             d.langs.push(langs);
@@ -854,24 +853,31 @@ mod filter_tests {
     }
 
     #[test]
-    fn strict_dub_filter_explains_what_there_is() {
+    fn preferred_languages_first_others_on_request() {
         let mut d = state();
-        d.lang = "sk".into();
-        assert!(!(0..3).any(|i| shown(&d, i)));
-        let note = filter_note(&d);
-        assert!(note.contains("(1 streamov)"), "{note}");
-        assert!(note.contains("(2), "), "{note}");
-        d.show_all = true;
-        assert!((0..3).all(|i| shown(&d, i)));
-        assert!(filter_note(&d).is_empty());
+        let prefs = vec!["sk".to_string(), "cs".to_string()];
+        assert_eq!(visible(&d, &prefs), vec![3, 1]);
+        assert!(lang_note(&d, &prefs).is_empty());
+        d.others = true;
+        assert_eq!(visible(&d, &prefs), vec![3, 1, 2, 0]);
     }
 
     #[test]
-    fn dub_and_subtitle_filters_combine() {
+    fn none_preferred_shows_all_with_a_note() {
+        let d = state();
+        let prefs = vec!["de".to_string()];
+        assert_eq!(visible(&d, &prefs).len(), 4);
+        let note = lang_note(&d, &prefs);
+        assert!(note.lines().count() >= 3, "{note}");
+    }
+
+    #[test]
+    fn subtitle_filter_is_strict() {
         let mut d = state();
-        d.lang = "en".into();
         d.sub = "sk".into();
-        assert_eq!((0..3).filter(|&i| shown(&d, i)).collect::<Vec<_>>(), vec![0]);
-        assert!(filter_note(&d).is_empty());
+        assert_eq!(visible(&d, &[]), vec![0]);
+        d.sub = "de".into();
+        assert!(visible(&d, &[]).is_empty());
+        assert!(!filter_note(&d).is_empty());
     }
 }

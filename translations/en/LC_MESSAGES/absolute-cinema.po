@@ -855,3 +855,51 @@ msgstr "Show all"
 
 msgid "Zrušiť filter"
 msgstr "Clear filter"
+
+msgid "Jazyk zvuku"
+msgstr "Audio language"
+
+msgid "Zdroje v týchto jazykoch sa ukážu prvé a prehrávač vyberie ich zvukovú stopu. Jeden stream môže mať viac stôp, preto sa jazyk berie z popisu streamu aj zo súboru."
+msgstr "Sources in these languages come first and the player picks their audio track. One stream can have several tracks, so the language comes from both the stream's description and the file."
+
+msgid "Primárny jazyk"
+msgstr "Primary language"
+
+msgid "Sekundárny jazyk"
+msgstr "Secondary language"
+
+msgid "Primárny"
+msgstr "Primary"
+
+msgid "Sekundárny"
+msgstr "Secondary"
+
+msgid "Žiadny"
+msgstr "None"
+
+msgid "Len preferované jazyky"
+msgstr "Preferred languages only"
+
+msgid "Zobraziť aj iné jazyky"
+msgstr "Show other languages too"
+
+msgid "V jazyku {} sme nenašli žiadny stream, ale našli sme ich v iných jazykoch."
+msgstr "We found no stream in {}, but found some in other languages."
+
+msgid "Dostupné: {}."
+msgstr "Available: {}."
+
+msgid "V titulkoch je {} streamov."
+msgstr "{} streams have it in subtitles."
+
+msgid "Multi streamy majú viac zvukových stôp a tvoj jazyk môžu obsahovať; prehrávač ho vyberie sám."
+msgstr "Multi streams have several audio tracks and may include your language; the player picks it on its own."
+
+msgid "Pre tvoj filter (titulky {}) sa nenašiel žiadny stream."
+msgstr "No stream matches your filter (subtitles {})."
+
+msgid "V inej kvalite také streamy sú."
+msgstr "There are such streams in another quality."
+
+msgid "Zrušiť filter titulkov"
+msgstr "Clear subtitle filter"

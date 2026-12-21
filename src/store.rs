@@ -40,9 +40,10 @@ pub struct Settings {
     /// Variable frame rate: the window is redrawn only when something
     /// changes. Off (the default) keeps a steady frame rate for VRR displays.
     pub variable_fps: bool,
-    /// Dub language filter of the sources list ("" = all), kept for the
-    /// next title.
-    pub stream_lang: String,
+    /// Preferred audio languages (two-letter codes, "" = none): sources in
+    /// them come first and the player picks their audio track.
+    pub audio_primary: String,
+    pub audio_secondary: String,
     /// Subtitle language filter of the sources list ("" = all).
     pub stream_sub: String,
 }
