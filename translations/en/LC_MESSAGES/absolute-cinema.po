@@ -906,3 +906,18 @@ msgstr "Clear subtitle filter"
 
 msgid "Všetky jazyky"
 msgstr "All languages"
+
+msgid "Filtre"
+msgstr "Filters"
+
+msgid "Všetky zdroje"
+msgstr "All sources"
+
+msgid "Titulky {}"
+msgstr "Subtitles {}"
+
+msgid "V cache"
+msgstr "Cached"
+
+msgid "Na stiahnutie"
+msgstr "Not cached"

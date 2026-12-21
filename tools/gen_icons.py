@@ -32,6 +32,7 @@ ICONS = {
     "palette": ("palette", False), "windows": ("desktop_windows", False),
     "arrow-down": ("keyboard_arrow_down", False), "arrow-up": ("keyboard_arrow_up", False),
     "language": ("language", False),
+    "filter": ("filter_list", False), "cached": ("check_circle", True), "bolt": ("bolt", True),
 }
 
 out = [

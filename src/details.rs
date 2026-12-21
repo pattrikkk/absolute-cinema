@@ -629,12 +629,18 @@ fn stream_item(idx: usize, s: &Stream) -> StreamItem {
     StreamItem {
         idx: idx as i32,
         source: s.source.as_str().into(),
-        title: s.title.as_str().into(),
-        detail: s.detail.as_str().into(),
+        title: crate::stream_info::clean_title(&s.title).into(),
+        detail: crate::stream_info::clean_detail(&s.detail).into(),
         quality: info.quality.into(),
         tags: info.tags.into(),
         size: info.size.into(),
         audio: info.langs.iter().map(|l| lang_label(l)).collect::<Vec<_>>().join(" · ").into(),
+        service: info.service.into(),
+        cached: match info.cached {
+            Some(true) => 1,
+            Some(false) => 2,
+            None => 0,
+        },
     }
 }
 
@@ -779,6 +785,17 @@ fn update_counts() {
             pref_count as i32,
         )
     });
+    // What the filters show, for the summary next to the filter button.
+    let mut active: Vec<String> = Vec::new();
+    if filter > 0 {
+        active.push(["", "4K", "1080p", "720p", &crate::i18n::t("Iné")][filter as usize].to_string());
+    }
+    if hidden > 0 && !others {
+        active.push(pref_label.clone());
+    }
+    if !sub.is_empty() {
+        active.push(crate::i18n::tf("Titulky {}", &[&lang_label(&sub)]));
+    }
     with_ui(|ui| {
         ui.set_stream_counts(ModelRc::new(VecModel::from(counts)));
         ui.set_streams_filter(filter);
@@ -789,7 +806,11 @@ fn update_counts() {
         ui.set_streams_other_count(hidden);
         ui.set_streams_others(others);
         ui.set_streams_pref_count(pref_count);
-        ui.set_streams_pref_label(pref_label.into());
+        ui.set_streams_pref_label(pref_label.clone().into());
+        ui.set_streams_filter_active(active.len() as i32);
+        ui.set_streams_filter_summary(
+            if active.is_empty() { crate::i18n::t("Všetky zdroje").to_string() } else { active.join("  ·  ") }.into(),
+        );
     });
 }
 

@@ -21,6 +21,69 @@ pub struct Info {
     pub subs: Vec<&'static str>,
     /// HDR10, HDR10+, HDR or Dolby Vision.
     pub hdr: bool,
+    /// Debrid service from a "[TB ⚡]" / "[RD+]" prefix, e.g. "TorBox".
+    pub service: String,
+    /// Whether the debrid service has the file ready ("⚡", "+"); None when
+    /// the text doesn't say.
+    pub cached: Option<bool>,
+}
+
+/// Emoji and pictographs addons decorate their text with.
+fn is_emoji(c: char) -> bool {
+    matches!(c as u32,
+        0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF | 0xFE0F | 0x200D | 0x20E3)
+}
+
+/// The stream title without the debrid prefix and emoji.
+pub fn clean_title(title: &str) -> String {
+    let t = title.trim_start();
+    let t = match (t.starts_with('['), t.find(']')) {
+        (true, Some(end)) => &t[end + 1..],
+        _ => t,
+    };
+    let out: String = t.chars().filter(|c| !is_emoji(*c)).collect();
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The description without lines decorated with emoji (addon cards whose
+/// facts already show as tags), e.g. leaves a plain file name.
+pub fn clean_detail(detail: &str) -> String {
+    detail
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.chars().any(is_emoji))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Debrid service and cache state from a leading "[TB ⚡]", "[RD+]",
+/// "[AD download]" in the title.
+fn debrid(title: &str) -> (String, Option<bool>) {
+    let t = title.trim_start();
+    let (true, Some(end)) = (t.starts_with('['), t.find(']')) else { return (String::new(), None) };
+    let inner = &t[1..end];
+    let code: String = inner.chars().take_while(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_uppercase();
+    let service = match code.as_str() {
+        "TB" => "TorBox",
+        "RD" => "Real-Debrid",
+        "AD" => "AllDebrid",
+        "PM" => "Premiumize",
+        "DL" => "Debrid-Link",
+        "ED" => "EasyDebrid",
+        "OC" => "Offcloud",
+        "PKP" | "PP" => "PikPak",
+        "P2P" => "P2P",
+        _ => return (String::new(), None),
+    };
+    let lower = inner.to_lowercase();
+    let cached = if inner.contains('⚡') || inner.contains('+') {
+        Some(true)
+    } else if inner.contains('⏳') || lower.contains("download") {
+        Some(false)
+    } else {
+        None
+    };
+    (service.into(), cached)
 }
 
 pub fn parse(title: &str, detail: &str) -> Info {
@@ -58,6 +121,13 @@ pub fn parse(title: &str, detail: &str) -> Info {
     let mut tags = Vec::new();
     if has("remux") {
         tags.push("REMUX");
+    } else if lower.contains("bluray") || lower.contains("blu-ray") || has("bdrip") {
+        tags.push("BluRay");
+    }
+    if lower.contains("web-dl") || has("webdl") {
+        tags.push("WEB-DL");
+    } else if has("webrip") {
+        tags.push("WEBRip");
     }
     if has("dv") || has("dovi") || lower.contains("dolby vision") {
         tags.push("DV");
@@ -85,7 +155,8 @@ pub fn parse(title: &str, detail: &str) -> Info {
 
     let hdr = tags.iter().any(|t| t.starts_with("HDR") || *t == "DV");
     let (langs, subs) = languages(&text);
-    Info { quality: quality.into(), bucket, tags: tags.join(" · "), size: size(&text), langs, subs, hdr }
+    let (service, cached) = debrid(title);
+    Info { quality: quality.into(), bucket, tags: tags.join(" · "), size: size(&text), langs, subs, hdr, service, cached }
 }
 
 /// Two-letter code for a language word, flag country or track code.
@@ -258,8 +329,13 @@ mod tests {
         );
         assert_eq!(i.quality, "4K");
         assert_eq!(i.bucket, 1);
-        assert_eq!(i.tags, "HEVC · 5.1");
+        assert_eq!(i.tags, "WEB-DL · HEVC · 5.1");
         assert_eq!(i.size, "4.06 GB");
+        assert_eq!((i.service.as_str(), i.cached), ("TorBox", Some(true)));
+        assert_eq!(clean_title("[TB ⚡] Comet 2160p"), "Comet 2160p");
+        assert_eq!(clean_detail("🎥 WEB-DL 📺 HEVC\n📦 4 GB\nMovie.2160p.mkv"), "Movie.2160p.mkv");
+        assert_eq!(parse("[RD download] Torrentio", "").cached, Some(false));
+        assert_eq!(parse("Webshare 1080p", "").service, "");
     }
 
     #[test]

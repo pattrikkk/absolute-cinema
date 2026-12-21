@@ -583,6 +583,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if let Some((shelf, idx)) = home::first_card() {
                     with_ui(|ui| ui.global::<Home>().invoke_open(shelf, idx));
                 }
+                // Test aid: the sources filter panel open.
+                if std::env::var_os("ACINEMA_FILTERS_OPEN").is_some() {
+                    with_ui(|ui| ui.set_filters_open(true));
+                }
             }
         });
     }

@@ -87,6 +87,9 @@ export struct StreamItem {
     size: string,
     // Audio languages the description names ("" when none).
     audio: string,
+    // Debrid service ("TorBox") and its cache: 0 unknown, 1 ready, 2 not.
+    service: string,
+    cached: int,
 }
 
 export struct AddonItem {
@@ -1123,6 +1126,83 @@ component ChipRow inherits Rectangle {
     }
 }
 
+// Expressive filter button: a pill with the filter icon and, when filters
+// are on, their count; it squares off while its panel is open.
+component FilterToggle inherits Rectangle {
+    in property <bool> open;
+    in property <int> active;
+    callback clicked;
+    height: 40px;
+    width: row.preferred-width;
+    property <bool> on: root.open || root.active > 0;
+    border-radius: ta.pressed ? Shape.small : root.open ? Shape.medium : self.height / 2;
+    animate border-radius { duration: Motion.spatial-fast; easing: Easing.spatial-fast; }
+    background: root.on ? Theme.secondary-container : transparent;
+    border-width: root.on ? 0px : 1px;
+    border-color: Theme.outline-variant;
+    animate background { duration: Motion.short4; easing: Easing.standard; }
+    accessible-role: button;
+    accessible-label: @tr("Filtre");
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: Theme.on-surface.with-alpha(ta.has-hover ? State.hover : 0);
+        animate background { duration: Motion.short4; easing: Easing.standard; }
+    }
+    Ripple {
+        border-radius: parent.border-radius;
+        pressed: ta.pressed;
+        px: ta.pressed-x;
+        py: ta.pressed-y;
+    }
+    row := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: root.active > 0 ? 8px : 16px;
+        spacing: 8px;
+        alignment: center;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.filter;
+            size: 18px;
+            color: root.on ? Theme.on-secondary-container : Theme.on-surface-variant;
+        }
+        Text {
+            vertical-alignment: center;
+            text: @tr("Filtre");
+            color: root.on ? Theme.on-secondary-container : Theme.on-surface-variant;
+            font-size: Type.label-large;
+            font-weight: Type.medium;
+        }
+        if root.active > 0 : Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: Theme.primary;
+            Text {
+                text: root.active;
+                color: Theme.on-primary;
+                font-size: Type.label-medium;
+                font-weight: Type.bold;
+            }
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.arrow-down;
+            size: 18px;
+            transform-rotation: root.open ? 180deg : 0deg;
+            animate transform-rotation { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+            color: root.on ? Theme.on-secondary-container : Theme.on-surface-variant;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component StreamRow inherits Rectangle {
     in property <StreamItem> data;
     in property <bool> first;
@@ -1195,11 +1275,42 @@ component StreamRow inherits Rectangle {
                 spacing: 8px;
                 Text {
                     horizontal-stretch: 1;
-                    text: root.data.source;
+                    text: root.data.service == "" ? root.data.source : root.data.source + "  ·  " + root.data.service;
                     color: Theme.primary;
                     font-size: Type.label-medium;
                     font-weight: Type.medium;
                     overflow: elide;
+                }
+                // Ready on the debrid service: plays at once.
+                if root.data.cached == 1 : Rectangle {
+                    height: 22px;
+                    width: cached-row.preferred-width;
+                    border-radius: 11px;
+                    background: (Theme.dark ? #7bd88f : #1e7a34).with-alpha(0.16);
+                    cached-row := HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 8px;
+                        spacing: 4px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            icon: Icons.cached;
+                            size: 14px;
+                            color: Theme.dark ? #7bd88f : #1e7a34;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: @tr("V cache");
+                            color: Theme.dark ? #7bd88f : #1e7a34;
+                            font-size: Type.label-medium;
+                            font-weight: Type.medium;
+                        }
+                    }
+                }
+                if root.data.cached == 2 : Text {
+                    vertical-alignment: center;
+                    text: @tr("Na stiahnutie");
+                    color: Theme.on-surface-variant;
+                    font-size: Type.label-medium;
                 }
                 if root.data.size != "" : Text {
                     text: root.data.size;
@@ -1689,6 +1800,11 @@ export component AppWindow inherits Window {
     // in other languages are hidden, and whether they are shown anyway.
     in property <string> streams-lang-note;
     in property <int> streams-other-count;
+    // The filter button: how many filters are on, what they are, and
+    // whether the panel with the chip rows is open.
+    in property <int> streams-filter-active;
+    in property <string> streams-filter-summary;
+    in-out property <bool> filters-open;
     // Streams in the preferred languages, and their names ("Slovenčina / Čeština").
     in property <int> streams-pref-count;
     in property <string> streams-pref-label;
@@ -2329,19 +2445,6 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        // Quality filter: only with streams of more than one quality.
-                        if root.stream-counts[0] > 0 && root.stream-counts[0] != max(root.stream-counts[1],
-                                max(root.stream-counts[2], max(root.stream-counts[3], root.stream-counts[4]))) : ChipRow {
-                            label: @tr("Kvalita");
-                            fade: Theme.surface-container-low;
-                            for q[i] in [@tr("Všetky"), "4K", "1080p", "720p", @tr("Iné")] : FilterChip {
-                                visible: i == 0 || root.stream-counts[i] > 0;
-                                width: self.visible ? self.preferred-width : 0px;
-                                text: q + " " + root.stream-counts[i];
-                                selected: root.streams-filter == i;
-                                clicked => { root.filter-streams(i); }
-                            }
-                        }
                         // Preferred audio languages: none found, so all are shown.
                         if root.streams-lang-note != "" : Text {
                             x: 16px;
@@ -2352,29 +2455,75 @@ export component AppWindow inherits Window {
                             wrap: word-wrap;
                             accessible-live-region: polite;
                         }
-                        // Some are in them: only those, or every language.
-                        if root.streams-other-count > 0 : ChipRow {
-                            label: @tr("Zvuk");
-                            fade: Theme.surface-container-low;
-                            FilterChip {
-                                text: root.streams-pref-label + " " + root.streams-pref-count;
-                                selected: !root.streams-others;
-                                clicked => { if root.streams-others { root.streams-toggle-others(); } }
+                        // Filters sit behind one button; what is on shows next to it.
+                        if root.stream-counts[0] > 0 : HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            spacing: 12px;
+                            FilterToggle {
+                                open: root.filters-open;
+                                active: root.streams-filter-active;
+                                clicked => { root.filters-open = !root.filters-open; }
                             }
-                            FilterChip {
-                                text: @tr("Všetky jazyky") + " " + (root.streams-pref-count + root.streams-other-count);
-                                selected: root.streams-others;
-                                clicked => { if !root.streams-others { root.streams-toggle-others(); } }
+                            Text {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                text: root.streams-filter-summary;
+                                color: Theme.on-surface-variant;
+                                font-size: Type.label-large;
+                                overflow: elide;
                             }
                         }
-                        // Subtitle filter: when any stream names subtitles.
-                        if root.stream-counts[0] > 0 && (root.stream-subs.length > 1 || root.streams-sub != "") : ChipRow {
-                            label: @tr("Titulky");
-                            fade: Theme.surface-container-low;
-                            for l in root.stream-subs : FilterChip {
-                                text: l.code == "" ? l.label : l.label + " " + l.count;
-                                selected: root.streams-sub == l.code;
-                                clicked => { root.filter-sub(l.code); }
+                        if root.stream-counts[0] > 0 : Rectangle {
+                            clip: true;
+                            height: root.filters-open ? fcol.preferred-height : 0px;
+                            animate height { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+                            fcol := VerticalLayout {
+                                y: 0;
+                                padding-left: 16px;
+                                height: self.preferred-height;
+                                opacity: root.filters-open ? 1 : 0;
+                                animate opacity { duration: Motion.short4; easing: Easing.standard; }
+                                // Quality filter: only with streams of more than one quality.
+                                if root.stream-counts[0] > 0 && root.stream-counts[0] != max(root.stream-counts[1],
+                                        max(root.stream-counts[2], max(root.stream-counts[3], root.stream-counts[4]))) : ChipRow {
+                                    label: @tr("Kvalita");
+                                    fade: Theme.surface-container-low;
+                                    for q[i] in [@tr("Všetky"), "4K", "1080p", "720p", @tr("Iné")] : FilterChip {
+                                        visible: i == 0 || root.stream-counts[i] > 0;
+                                        width: self.visible ? self.preferred-width : 0px;
+                                        text: q + " " + root.stream-counts[i];
+                                        selected: root.streams-filter == i;
+                                        clicked => { root.filter-streams(i); }
+                                    }
+                                }
+                                // Some are in them: only those, or every language.
+                                if root.streams-other-count > 0 : ChipRow {
+                                    label: @tr("Zvuk");
+                                    fade: Theme.surface-container-low;
+                                    FilterChip {
+                                        text: root.streams-pref-label + " " + root.streams-pref-count;
+                                        selected: !root.streams-others;
+                                        clicked => { if root.streams-others { root.streams-toggle-others(); } }
+                                    }
+                                    FilterChip {
+                                        text: @tr("Všetky jazyky") + " " + (root.streams-pref-count + root.streams-other-count);
+                                        selected: root.streams-others;
+                                        clicked => { if !root.streams-others { root.streams-toggle-others(); } }
+                                    }
+                                }
+                                // Subtitle filter: when any stream names subtitles.
+                                if root.stream-counts[0] > 0 && (root.stream-subs.length > 1 || root.streams-sub != "") : ChipRow {
+                                    label: @tr("Titulky");
+                                    fade: Theme.surface-container-low;
+                                    for l in root.stream-subs : FilterChip {
+                                        text: l.code == "" ? l.label : l.label + " " + l.count;
+                                        selected: root.streams-sub == l.code;
+                                        clicked => { root.filter-sub(l.code); }
+                                    }
+                                }
                             }
                         }
                         // The remembered filters left nothing: say why, offer a way out.
