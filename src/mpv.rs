@@ -191,6 +191,9 @@ pub fn api() -> Result<&'static Api, String> {
 
 /// Audio languages mpv prefers, in order.
 pub const DEFAULT_ALANG: &str = "sk,slo,cs,cze,en,eng";
+/// Warnings only; libplacebo's GL notes (newer builds probe calls the GL
+/// context lacks) are noise.
+pub const MSG_LEVEL: &str = "all=warn,libplacebo=fatal,libmpv_render/libplacebo=fatal";
 
 /// Everything the UI needs to know about playback, pushed from the event thread.
 #[derive(Debug, Clone)]
@@ -285,7 +288,7 @@ impl Player {
             ("slang", "sk,slo,cs,cze,en,eng"),
             ("alang", DEFAULT_ALANG),
             ("terminal", "yes"),
-            ("msg-level", "all=warn"),
+            ("msg-level", MSG_LEVEL),
         ];
         for (k, v) in options {
             player.set_option(k, v)?;

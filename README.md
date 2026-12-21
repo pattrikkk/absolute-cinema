@@ -54,7 +54,7 @@ cargo run --release
 cargo test --release
 ```
 
-V zabalenej verzii stačí položiť `libmpv-2.dll` vedľa `AbsoluteCinema.exe`.
+ZIP v [releasoch](https://github.com/pattrikkk/absolute-cinema/releases) už `libmpv-2.dll` obsahuje (oficiálny build mpv, pozri `THIRD-PARTY.md`): stačí ho rozbaliť a spustiť `AbsoluteCinema.exe`.
 
 ## Dizajn (Material 3 Expressive)
 
@@ -254,7 +254,7 @@ Inštancia pridá ~130 MB, kým pracuje, a 10 s po poslednej práci sa zruší. 
 - Pri zapnutom vsyncu ovládača sa obrazovky bez videa počas animácie kreslia rýchlejšie, než je
   frekvencia displeja (ovládač ich nesynchronizuje); nespôsobuje to záseky, len zbytočnú prácu GPU.
 - Pri prvom spustení videa môže byť jednorazový zásek (kompilácia shaderov mpv).
-- `libmpv-2.dll` nie je súčasťou repozitára.
+- `libmpv-2.dll` nie je súčasťou repozitára (má vyše 100 MB); je len v ZIP balíku releasu.
 - HLS streamy, ktoré majú titulky v samostatných WebVTT stopách, ukazujú v menu len vložené
   skryté titulky (CEA-608); mpv cez FFmpeg tieto stopy neotvorí.
 - Niektoré emoji v popisoch addonov (napr. 🏷) písmo ani systémová náhrada nevykreslí.

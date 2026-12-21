@@ -133,14 +133,14 @@ fn tar_exe() -> PathBuf {
     root.join("System32").join("tar.exe")
 }
 
-fn find_exe(dir: &Path) -> Option<PathBuf> {
+fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let p = entry.path();
         if p.is_dir() {
-            if let Some(found) = find_exe(&p) {
+            if let Some(found) = find_file(&p, name) {
                 return Some(found);
             }
-        } else if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("AbsoluteCinema.exe")) {
+        } else if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)) {
             return Some(p);
         }
     }
@@ -189,7 +189,7 @@ pub fn install(rel: &Release, progress: impl Fn(u64, u64)) -> Result<PathBuf, St
     if !status.success() {
         return Err(crate::i18n::t("Balík sa nepodarilo rozbaliť.").into());
     }
-    let new_exe = find_exe(&out).ok_or_else(|| crate::i18n::t("V balíku nie je AbsoluteCinema.exe.").to_string())?;
+    let new_exe = find_file(&out, "AbsoluteCinema.exe").ok_or_else(|| crate::i18n::t("V balíku nie je AbsoluteCinema.exe.").to_string())?;
 
     // Next to the running exe first, so the swap is two renames on one disk.
     let staged = dir.join("AbsoluteCinema.new-update.exe");
@@ -202,6 +202,30 @@ pub fn install(rel: &Release, progress: impl Fn(u64, u64)) -> Result<PathBuf, St
         let _ = std::fs::rename(&old, &current);
         return Err(e.to_string());
     }
+    // The player library, when the package has another one. A loaded DLL
+    // can be renamed too, so the same swap works while the app runs.
+    if let Some(new_dll) = find_file(&out, "libmpv-2.dll") {
+        let dll = dir.join("libmpv-2.dll");
+        let same = std::fs::metadata(&dll).ok().map(|m| m.len()) == std::fs::metadata(&new_dll).ok().map(|m| m.len());
+        if !same {
+            let staged = dir.join("libmpv-2.new-update.dll");
+            let old = dir.join("libmpv-2.old-update.dll");
+            let _ = std::fs::remove_file(&old);
+            if std::fs::copy(&new_dll, &staged).is_ok() {
+                let had = dll.exists();
+                if !had || std::fs::rename(&dll, &old).is_ok() {
+                    if std::fs::rename(&staged, &dll).is_err() && had {
+                        let _ = std::fs::rename(&old, &dll);
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&staged);
+        }
+    }
+    // Its license notice travels with it.
+    if let Some(notice) = find_file(&out, "THIRD-PARTY.md") {
+        let _ = std::fs::copy(notice, dir.join("THIRD-PARTY.md"));
+    }
     let _ = std::fs::remove_dir_all(&work);
     Ok(current)
 }
@@ -211,6 +235,7 @@ pub fn cleanup() {
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
         let _ = std::fs::remove_file(dir.join("AbsoluteCinema.old-update.exe"));
         let _ = std::fs::remove_file(dir.join("AbsoluteCinema.new-update.exe"));
+        let _ = std::fs::remove_file(dir.join("libmpv-2.old-update.dll"));
     }
 }
 

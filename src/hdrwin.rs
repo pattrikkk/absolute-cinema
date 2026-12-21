@@ -501,6 +501,7 @@ pub fn leave() {
         player.set_property("vo", "libmpv");
         player.set_property("wid", "-1");
         player.set_property("log-file", "");
+        player.set_property("msg-level", crate::mpv::MSG_LEVEL);
         reopen_video(player);
     }
     crate::hdr::apply();
