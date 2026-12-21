@@ -43,6 +43,8 @@ pub struct Settings {
     /// Dub language filter of the sources list ("" = all), kept for the
     /// next title.
     pub stream_lang: String,
+    /// Subtitle language filter of the sources list ("" = all).
+    pub stream_sub: String,
 }
 
 impl Settings {

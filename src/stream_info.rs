@@ -17,6 +17,8 @@ pub struct Info {
     /// multi-language releases), from flags and words like "CZ" or "Slovak".
     /// Languages named only as subtitles ("CZ titulky") are left out.
     pub langs: Vec<&'static str>,
+    /// Subtitle languages the text names ("CZ titulky", "Subs: EN, CZ").
+    pub subs: Vec<&'static str>,
     /// HDR10, HDR10+, HDR or Dolby Vision.
     pub hdr: bool,
 }
@@ -82,7 +84,8 @@ pub fn parse(title: &str, detail: &str) -> Info {
     }
 
     let hdr = tags.iter().any(|t| t.starts_with("HDR") || *t == "DV");
-    Info { quality: quality.into(), bucket, tags: tags.join(" · "), size: size(&text), langs: langs(&text), hdr }
+    let (langs, subs) = languages(&text);
+    Info { quality: quality.into(), bucket, tags: tags.join(" · "), size: size(&text), langs, subs, hdr }
 }
 
 /// Two-letter code for a language word, flag country or track code.
@@ -105,53 +108,109 @@ pub fn lang_code(word: &str) -> Option<&'static str> {
     })
 }
 
-fn langs(text: &str) -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = Vec::new();
-    let mut add = |l: &'static str| {
-        if !out.contains(&l) {
-            out.push(l);
+fn is_sub_word(w: &str) -> bool {
+    matches!(
+        w.to_lowercase().as_str(),
+        "tit" | "titulky" | "titulkami" | "titulok" | "sub" | "subs" | "subbed" | "subtitles" | "subtitle" | "forced" | "napisy" | "untertitel"
+    )
+}
+
+/// Audio languages and subtitle languages the text names.
+///
+/// Subtitles: a language right before a subtitle word ("CZ titulky",
+/// "ENG subs"), or languages right after one ("Titulky: CZ, SK",
+/// "Subs EN/CZ", "💬 🇨🇿 🇬🇧"). Everything else names the audio.
+fn languages(text: &str) -> (Vec<&'static str>, Vec<&'static str>) {
+    enum Tok<'a> {
+        Flag(&'static str),
+        Word(&'a str),
+        SubMark,
+        Break,
+    }
+    let ri = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+    let mut toks: Vec<Tok> = Vec::new();
+    let mut chars = text.char_indices().peekable();
+    let mut word_start: Option<usize> = None;
+    while let Some((i, c)) = chars.next() {
+        if c.is_alphanumeric() || c == '-' {
+            if word_start.is_none() {
+                word_start = Some(i);
+            }
+            continue;
+        }
+        if let Some(s0) = word_start.take() {
+            toks.push(Tok::Word(&text[s0..i]));
+        }
+        if ri(c) {
+            if let Some(&(_, c2)) = chars.peek() {
+                if ri(c2) {
+                    chars.next();
+                    let cc: String =
+                        [c, c2].iter().map(|c| char::from(b'a' + (*c as u32 - 0x1F1E6) as u8)).collect();
+                    // Unknown countries still end a run of subtitle flags.
+                    toks.push(lang_code(&cc).map(Tok::Flag).unwrap_or(Tok::Break));
+                }
+            }
+        } else if c == '💬' || c == '🔤' {
+            toks.push(Tok::SubMark);
+        } else if c == '\n' || c == '|' {
+            toks.push(Tok::Break);
+        }
+    }
+    if let Some(s0) = word_start {
+        toks.push(Tok::Word(&text[s0..]));
+    }
+
+    // A language word counts unless it is too ambiguous: two-letter country
+    // words are common in release names (e.g. "IT", "DE" as groups), so only
+    // in capitals, and "en" only as "EN".
+    let word_lang = |w: &str| -> Option<&'static str> {
+        let l = lang_code(w)?;
+        if w.len() <= 2 && w != w.to_uppercase() {
+            return None;
+        }
+        if l == "en" && w.len() == 2 && w != "EN" {
+            return None;
+        }
+        Some(l)
+    };
+    let (mut audio, mut subs): (Vec<&'static str>, Vec<&'static str>) = (Vec::new(), Vec::new());
+    let push = |v: &mut Vec<&'static str>, l: &'static str| {
+        if !v.contains(&l) {
+            v.push(l);
         }
     };
-    // Flags: two regional indicator symbols spell the country.
-    let chars: Vec<char> = text.chars().collect();
-    let ri = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
-    let mut i = 0;
-    while i + 1 < chars.len() {
-        if ri(chars[i]) && ri(chars[i + 1]) {
-            let cc: String = [chars[i], chars[i + 1]]
-                .iter()
-                .map(|c| char::from(b'a' + (*c as u32 - 0x1F1E6) as u8))
-                .collect();
-            if let Some(l) = lang_code(&cc) {
-                add(l);
+    let mut sub_run = false;
+    for (n, t) in toks.iter().enumerate() {
+        let lang = match t {
+            Tok::Flag(l) => Some(*l),
+            Tok::Word(w) if is_sub_word(w) => {
+                sub_run = true;
+                continue;
             }
-            i += 2;
+            Tok::Word(w) => word_lang(w),
+            Tok::SubMark => {
+                sub_run = true;
+                continue;
+            }
+            Tok::Break => {
+                sub_run = false;
+                continue;
+            }
+        };
+        let Some(l) = lang else {
+            sub_run = false;
+            continue;
+        };
+        let before_sub_word = matches!(toks.get(n + 1), Some(Tok::Word(w)) if is_sub_word(w));
+        // "MULTI" always names the audio ("MULTI Subs EN").
+        if (sub_run || before_sub_word) && l != "multi" {
+            push(&mut subs, l);
         } else {
-            i += 1;
+            push(&mut audio, l);
         }
     }
-    // Words, in order, so "CZ titulky" / "ENG subs" can be skipped. Two-letter
-    // country words are too common in release names (e.g. "IT", "DE" as
-    // groups) to count unless written in capitals.
-    let words: Vec<&str> = text
-        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
-        .filter(|w| !w.is_empty())
-        .collect();
-    for (n, w) in words.iter().enumerate() {
-        let Some(l) = lang_code(w) else { continue };
-        if w.len() <= 2 && *w != w.to_uppercase() {
-            continue;
-        }
-        if matches!(l, "en") && w.len() == 2 && *w != "EN" {
-            continue;
-        }
-        let next = words.get(n + 1).map(|x| x.to_lowercase()).unwrap_or_default();
-        if matches!(next.as_str(), "tit" | "titulky" | "titulkami" | "sub" | "subs" | "subtitles" | "subtitle" | "forced") {
-            continue;
-        }
-        add(l);
-    }
-    out
+    (audio, subs)
 }
 
 /// First "<number> GB/MB/GiB/MiB" in the text.
@@ -217,6 +276,18 @@ mod tests {
         assert_eq!(parse("x", "Movie 2160p MULTI HDR").langs, vec!["multi"]);
         // Subtitles only: not a dub.
         assert!(parse("x", "Movie.1080p.ENG CZ titulky").langs == vec!["en"]);
+        assert_eq!(parse("x", "Movie.1080p.ENG CZ titulky").subs, vec!["cs"]);
+    }
+
+    #[test]
+    fn reads_subtitle_languages() {
+        let i = parse("x", "Movie.2160p.CZ.dabing | Titulky: CZ, SK");
+        assert_eq!((i.langs, i.subs), (vec!["cs"], vec!["cs", "sk"]));
+        let i = parse("x", "🇬🇧 🇩🇪 💬 🇨🇿 🇸🇰\n2.1 GB");
+        assert_eq!((i.langs, i.subs), (vec!["en", "de"], vec!["cs", "sk"]));
+        let i = parse("x", "Movie 1080p MULTI Subs EN/CZ WEB-DL");
+        assert_eq!((i.langs, i.subs), (vec!["multi"], vec!["en", "cs"]));
+        assert!(parse("x", "Movie.1080p.CZ.mkv").subs.is_empty());
         assert!(parse("x", "Movie.2160p.DV.mkv").hdr);
         assert!(!parse("x", "Movie.1080p.mkv").hdr);
     }

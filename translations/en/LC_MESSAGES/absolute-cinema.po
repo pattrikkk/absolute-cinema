@@ -825,3 +825,33 @@ msgstr "From Nuvio: {} addons, {} plugin repositories."
 
 msgid "{} sa nepodarilo načítať."
 msgstr "{} could not be loaded."
+
+msgid "dabing {}"
+msgstr "dub {}"
+
+msgid "titulky {}"
+msgstr "subtitles {}"
+
+msgid "Pre tvoj filter ({}) sa nenašiel žiadny stream."
+msgstr "No stream matches your filter ({})."
+
+msgid "V inej kvalite je {} takých streamov."
+msgstr "{} such streams are in another quality."
+
+msgid "{} je len v titulkoch ({} streamov)."
+msgstr "{} is only in subtitles ({} streams)."
+
+msgid "Dabing je dostupný: {}."
+msgstr "Dubs available: {}."
+
+msgid "{} streamov je Multi a môže obsahovať aj tento jazyk."
+msgstr "{} streams are Multi and may include this language too."
+
+msgid "Väčšina streamov titulky v popise neuvádza, aj keď ich súbor má. Titulky sa dajú zapnúť aj v prehrávači."
+msgstr "Most streams don't list subtitles in their description even when the file has them. You can also turn subtitles on in the player."
+
+msgid "Zobraziť všetky"
+msgstr "Show all"
+
+msgid "Zrušiť filter"
+msgstr "Clear filter"
