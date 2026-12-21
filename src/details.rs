@@ -634,6 +634,7 @@ fn stream_item(idx: usize, s: &Stream) -> StreamItem {
         quality: info.quality.into(),
         tags: info.tags.into(),
         size: info.size.into(),
+        audio: info.langs.iter().map(|l| lang_label(l)).collect::<Vec<_>>().join(" · ").into(),
     }
 }
 
@@ -752,16 +753,19 @@ fn filter_note(d: &DetailState) -> String {
 /// Filter chip counts and the language notes.
 fn update_counts() {
     let prefs = preferred();
-    let (counts, filter, subs, sub, note, lang_note, hidden, others) = DETAIL.with(|d| {
+    let pref_label = prefs.iter().map(|p| lang_label(p)).collect::<Vec<_>>().join(" / ");
+    let (counts, filter, subs, sub, note, lang_note, hidden, others, pref_count) = DETAIL.with(|d| {
         let d = d.borrow();
         let mut c = vec![d.streams.len() as i32, 0, 0, 0, 0];
         for b in &d.buckets {
             c[*b] += 1;
         }
-        let hidden = if has_preferred(&d, &prefs) {
-            (0..d.streams.len()).filter(|&i| base_ok(&d, i) && rank(&d, i, &prefs) >= 2).count()
+        let (hidden, pref_count) = if has_preferred(&d, &prefs) {
+            let ok: Vec<usize> = (0..d.streams.len()).filter(|&i| base_ok(&d, i)).collect();
+            let pref = ok.iter().filter(|&&i| rank(&d, i, &prefs) < 2).count();
+            (ok.len() - pref, pref)
         } else {
-            0
+            (0, 0)
         };
         (
             c,
@@ -772,6 +776,7 @@ fn update_counts() {
             lang_note(&d, &prefs),
             hidden as i32,
             d.others,
+            pref_count as i32,
         )
     });
     with_ui(|ui| {
@@ -783,6 +788,8 @@ fn update_counts() {
         ui.set_streams_lang_note(lang_note.into());
         ui.set_streams_other_count(hidden);
         ui.set_streams_others(others);
+        ui.set_streams_pref_count(pref_count);
+        ui.set_streams_pref_label(pref_label.into());
     });
 }
 

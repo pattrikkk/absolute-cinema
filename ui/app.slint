@@ -85,6 +85,8 @@ export struct StreamItem {
     quality: string,
     tags: string,
     size: string,
+    // Audio languages the description names ("" when none).
+    audio: string,
 }
 
 export struct AddonItem {
@@ -1057,6 +1059,8 @@ component FilterChip inherits Rectangle {
 // arrow buttons over a fade at the edge page it when the chips do not fit.
 component ChipRow inherits Rectangle {
     in property <string> label;
+    // Shown before the chips, so each row says what it filters.
+    in property <bool> show-label: true;
     // Colour behind the row, for the edge fades.
     in property <color> fade: Theme.surface;
     height: 48px;
@@ -1081,6 +1085,15 @@ component ChipRow inherits Rectangle {
             height: 32px;
             spacing: 8px;
             alignment: start;
+            if root.show-label && root.label != "" : Text {
+                width: 64px;
+                vertical-alignment: center;
+                text: root.label;
+                color: Theme.on-surface-variant;
+                font-size: Type.label-large;
+                font-weight: Type.medium;
+                overflow: elide;
+            }
             @children
         }
     }
@@ -1201,6 +1214,21 @@ component StreamRow inherits Rectangle {
                 font-size: Type.title-small;
                 font-weight: Type.medium;
                 overflow: elide;
+            }
+            if root.data.audio != "" : HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                Icon {
+                    icon: Icons.audio;
+                    size: 14px;
+                    color: Theme.on-surface-variant;
+                }
+                Text {
+                    text: root.data.audio;
+                    color: Theme.on-surface-variant;
+                    font-size: Type.label-medium;
+                    overflow: elide;
+                }
             }
             if root.data.tags != "" : Text {
                 text: root.data.tags;
@@ -1661,6 +1689,9 @@ export component AppWindow inherits Window {
     // in other languages are hidden, and whether they are shown anyway.
     in property <string> streams-lang-note;
     in property <int> streams-other-count;
+    // Streams in the preferred languages, and their names ("Slovenčina / Čeština").
+    in property <int> streams-pref-count;
+    in property <string> streams-pref-label;
     in property <bool> streams-others;
     callback streams-toggle-others();
     // Subtitle language filter, same shape.
@@ -2199,6 +2230,7 @@ export component AppWindow inherits Window {
                     }
                     if root.detail-is-series && root.seasons.length > 1 : ChipRow {
                         label: @tr("Série");
+                        show-label: false;
                         fade: Theme.surface;
                         for se[i] in root.seasons : FilterChip {
                             text: se.label;
@@ -2320,16 +2352,19 @@ export component AppWindow inherits Window {
                             wrap: word-wrap;
                             accessible-live-region: polite;
                         }
-                        // Some are in them: the rest on request.
-                        if root.streams-other-count > 0 : HorizontalLayout {
-                            alignment: start;
-                            padding-left: 8px;
-                            Button {
-                                variant: 3;
-                                icon: root.streams-others ? Icons.arrow-up : Icons.arrow-down;
-                                text: root.streams-others ? @tr("Len preferované jazyky")
-                                    : @tr("Zobraziť aj iné jazyky") + " (" + root.streams-other-count + ")";
-                                clicked => { root.streams-toggle-others(); }
+                        // Some are in them: only those, or every language.
+                        if root.streams-other-count > 0 : ChipRow {
+                            label: @tr("Zvuk");
+                            fade: Theme.surface-container-low;
+                            FilterChip {
+                                text: root.streams-pref-label + " " + root.streams-pref-count;
+                                selected: !root.streams-others;
+                                clicked => { if root.streams-others { root.streams-toggle-others(); } }
+                            }
+                            FilterChip {
+                                text: @tr("Všetky jazyky") + " " + (root.streams-pref-count + root.streams-other-count);
+                                selected: root.streams-others;
+                                clicked => { if !root.streams-others { root.streams-toggle-others(); } }
                             }
                         }
                         // Subtitle filter: when any stream names subtitles.

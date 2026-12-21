@@ -903,3 +903,6 @@ msgstr "There are such streams in another quality."
 
 msgid "Zrušiť filter titulkov"
 msgstr "Clear subtitle filter"
+
+msgid "Všetky jazyky"
+msgstr "All languages"
