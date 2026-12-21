@@ -29,6 +29,7 @@ mod theme;
 mod throttle;
 mod tracks;
 mod upnext;
+mod update;
 mod video;
 
 use slint::ComponentHandle;
@@ -489,6 +490,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     SUB_ROWS.with(|m| ui.set_sub_tracks(slint::ModelRc::from(m.clone())));
     details::install(&ui);
     settings_page::install(&ui);
+    update::install_ui(&ui);
     theme::install(&ui);
     perf::install(&ui, started)?;
 

@@ -921,3 +921,75 @@ msgstr "Cached"
 
 msgid "Na stiahnutie"
 msgstr "Not cached"
+
+msgid "Aktualizácie"
+msgstr "Updates"
+
+msgid "Nové verzie z GitHubu projektu. Aktualizácia stiahne novú verziu, nahradí ňou túto a appku reštartuje."
+msgstr "New versions from the project's GitHub. Updating downloads the new version, replaces this one with it and restarts the app."
+
+msgid "Kontrolovať pri spustení"
+msgstr "Check at startup"
+
+msgid "Nainštalovaná verzia: "
+msgstr "Installed version: "
+
+msgid "Skontrolovať aktualizácie"
+msgstr "Check for updates"
+
+msgid "Aktualizácia"
+msgstr "Update"
+
+msgid "Je dostupná verzia {}"
+msgstr "Version {} is available"
+
+msgid "Máš verziu {}"
+msgstr "You have version {}"
+
+msgid "Preskočiť túto verziu"
+msgstr "Skip this version"
+
+msgid "Neskôr"
+msgstr "Later"
+
+msgid "Aktualizovať"
+msgstr "Update"
+
+msgid "Verzia {}"
+msgstr "Version {}"
+
+msgid "GitHub neodpovedá: {}"
+msgstr "GitHub doesn't respond: {}"
+
+msgid "Sťahovanie zlyhalo: {}"
+msgstr "Download failed: {}"
+
+msgid "Stiahnutý súbor nie je celý."
+msgstr "The downloaded file is incomplete."
+
+msgid "Balík sa nepodarilo rozbaliť."
+msgstr "The package could not be unpacked."
+
+msgid "V balíku nie je AbsoluteCinema.exe."
+msgstr "The package has no AbsoluteCinema.exe."
+
+msgid "Do priečinka appky sa nedá zapisovať: {}"
+msgstr "The app's folder is not writable: {}"
+
+msgid "Je dostupná verzia {}."
+msgstr "Version {} is available."
+
+msgid "Máš najnovšiu verziu."
+msgstr "You have the latest version."
+
+msgid "Sťahujem…"
+msgstr "Downloading…"
+
+msgid "Sťahujem… {} / {} MB"
+msgstr "Downloading… {} / {} MB"
+
+msgid "Reštartujem…"
+msgstr "Restarting…"
+
+msgid "Aktualizované, ale appku treba spustiť znova: {}"
+msgstr "Updated, but the app needs to be started again: {}"

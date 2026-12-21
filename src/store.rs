@@ -44,6 +44,10 @@ pub struct Settings {
     /// them come first and the player picks their audio track.
     pub audio_primary: String,
     pub audio_secondary: String,
+    /// Don't look for updates at start.
+    pub no_update_check: bool,
+    /// Version the user chose to skip in the update dialog.
+    pub skipped_update: String,
     /// Subtitle language filter of the sources list ("" = all).
     pub stream_sub: String,
 }

@@ -1824,6 +1824,23 @@ export component AppWindow inherits Window {
     in property <string> audio-primary;
     in property <string> audio-secondary;
     in property <string> audio-primary-label;
+    // Updates: the dialog (new version, notes, download progress) and the
+    // Settings section.
+    in-out property <bool> update-open;
+    in property <string> update-version;
+    in property <string> update-notes;
+    in property <bool> update-busy;
+    in property <float> update-progress;
+    in property <string> update-status;
+    callback update-now();
+    callback update-later();
+    callback update-skip();
+    in property <string> app-version;
+    in property <bool> update-check;
+    callback set-update-check(bool);
+    callback check-updates();
+    in property <bool> update-check-busy;
+    in property <string> update-check-status;
     in property <string> audio-secondary-label;
     callback pick-audio-lang(int, string);
     in-out property <int> audio-menu;
@@ -3001,6 +3018,41 @@ export component AppWindow inherits Window {
                         action-label: @tr("Uložiť");
                         action => { root.save-tmdb-key(root.tmdb-key); }
                     }
+                    SectionHeader {
+                        title: @tr("Aktualizácie");
+                        hint: @tr("Nové verzie z GitHubu projektu. Aktualizácia stiahne novú verziu, nahradí ňou túto a appku reštartuje.");
+                    }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        ItemText {
+                            headline: @tr("Kontrolovať pri spustení");
+                            supporting: @tr("Nainštalovaná verzia: ") + root.app-version;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Switch {
+                                label: @tr("Kontrolovať pri spustení");
+                                checked: root.update-check;
+                                toggled(on) => { root.set-update-check(on); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 16px;
+                        Button {
+                            text: @tr("Skontrolovať aktualizácie");
+                            variant: 1;
+                            busy: root.update-check-busy;
+                            clicked => { root.check-updates(); }
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: root.update-check-status;
+                            color: Theme.on-surface-variant;
+                            font-size: Type.body-medium;
+                        }
+                    }
                     Rectangle { height: 24px; }
                     Text {
                         text: @tr("AbsoluteCinema je open-source softvér (GPL-3.0). Neobsahuje žiadny obsah ani zdroje; addony a pluginy si pridávaš sám a zodpovedáš za ich použitie.");
@@ -3804,6 +3856,126 @@ export component AppWindow inherits Window {
                             mouse-cursor: pointer;
                             clicked => { root.quick-submit(quick-input.text); }
                         }
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- Update dialog
+        // Scrim blocks the app; the card rises and settles with a spring.
+        if root.update-open : TouchArea {
+            Rectangle { background: #00000088; }
+        }
+        update-card := Rectangle {
+            property <float> k: root.update-open ? 1 : 0;
+            animate k { duration: Motion.spatial-default; easing: Easing.spatial-default; }
+            visible: self.k > 0.01;
+            opacity: min(1, self.k * 1.5);
+            width: min(560px, root.width - 48px);
+            height: min(root.height - 96px, ucol.preferred-height);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2 + 24px * (1 - self.k);
+            border-radius: Shape.extra-large;
+            background: Theme.surface-container-high;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #00000066;
+            accessible-role: AccessibleRole.groupbox;
+            accessible-label: @tr("Aktualizácia");
+            ucol := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    Rectangle {
+                        width: 48px;
+                        height: 48px;
+                        border-radius: 16px;
+                        background: Theme.primary-container;
+                        Icon {
+                            icon: Icons.arrow-down;
+                            size: 28px;
+                            color: Theme.on-primary-container;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: @tr("Je dostupná verzia {}", root.update-version);
+                            color: Theme.on-surface;
+                            font-size: Type.headline-small;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: @tr("Máš verziu {}", root.app-version);
+                            color: Theme.on-surface-variant;
+                            font-size: Type.body-medium;
+                        }
+                    }
+                }
+                Rectangle {
+                    min-height: 80px;
+                    preferred-height: min(360px, notes-text.preferred-height + 32px);
+                    vertical-stretch: 1;
+                    border-radius: Shape.large;
+                    background: Theme.surface-container;
+                    clip: true;
+                    Flickable {
+                        content-height: notes-text.preferred-height + 32px;
+                        notes-text := Text {
+                            x: 16px;
+                            y: 16px;
+                            width: parent.width - 32px;
+                            text: root.update-notes;
+                            color: Theme.on-surface;
+                            font-size: Type.body-medium;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if root.update-busy || root.update-status != "" : VerticalLayout {
+                    spacing: 8px;
+                    if root.update-busy : Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.secondary-container;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * root.update-progress;
+                            animate width { duration: Motion.short4; easing: Easing.standard; }
+                            border-radius: 3px;
+                            background: Theme.primary;
+                        }
+                    }
+                    Text {
+                        text: root.update-status;
+                        color: Theme.on-surface-variant;
+                        font-size: Type.body-medium;
+                        wrap: word-wrap;
+                        accessible-live-region: polite;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button {
+                        text: @tr("Preskočiť túto verziu");
+                        variant: 3;
+                        enabled: !root.update-busy;
+                        clicked => { root.update-skip(); }
+                    }
+                    Button {
+                        text: @tr("Neskôr");
+                        variant: 3;
+                        enabled: !root.update-busy;
+                        clicked => { root.update-later(); }
+                    }
+                    Button {
+                        text: @tr("Aktualizovať");
+                        variant: 0;
+                        busy: root.update-busy;
+                        clicked => { root.update-now(); }
                     }
                 }
             }
